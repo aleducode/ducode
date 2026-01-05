@@ -1,0 +1,424 @@
+import SwiftUI
+import SwiftData
+
+struct DashboardView: View {
+    @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject var whoopService: WhoopService
+    @EnvironmentObject var nutritionAI: NutritionAIService
+
+    @Query(sort: \Objetivo.fechaCreacion, order: .reverse) private var objetivos: [Objetivo]
+    @Query(sort: \DiaRegistro.fecha, order: .reverse) private var todosRegistros: [DiaRegistro]
+
+    var objetivoActual: Objetivo? {
+        objetivos.first { $0.activo }
+    }
+
+    var registroHoy: DiaRegistro? {
+        let hoy = Calendar.current.startOfDay(for: Date())
+        return todosRegistros.first { Calendar.current.isDate($0.fecha, inSameDayAs: hoy) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 24) {
+                    whoopStatusCard
+
+                    if whoopService.isAuthenticated {
+                        metricsGrid
+                    }
+
+                    if let plan = nutritionAI.currentPlan {
+                        planDelDiaCard(plan: plan)
+                    } else if objetivoActual != nil {
+                        generarPlanButton
+                    }
+
+                    if let registro = registroHoy {
+                        progresoCard(registro: registro)
+                    }
+
+                    Spacer(minLength: 40)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            .navigationTitle("Ducode")
+            .navigationBarTitleDisplayMode(.large)
+        }
+    }
+
+    // MARK: - Whoop Status Card
+
+    private var whoopStatusCard: some View {
+        VStack(spacing: 16) {
+            if whoopService.isAuthenticated {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Whoop conectado")
+                            .font(.headline)
+                        if let user = whoopService.currentUser {
+                            Text("\(user.firstName) \(user.lastName)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Circle()
+                        .fill(.green)
+                        .frame(width: 12, height: 12)
+                }
+
+                if whoopService.isLoading {
+                    ProgressView()
+                        .tint(.orange)
+                }
+            } else {
+                Image(systemName: "heart.circle.fill")
+                    .font(.system(size: 56))
+                    .foregroundStyle(.orange)
+
+                Text("Conecta tu Whoop")
+                    .font(.title2)
+                    .fontWeight(.bold)
+
+                Text("Sincroniza tus métricas de recovery, strain y sueño")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+
+                Button {
+                    authenticateWithWhoop()
+                } label: {
+                    Text("Conectar Whoop")
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 32)
+                        .padding(.vertical, 12)
+                        .background(Color.orange)
+                        .clipShape(Capsule())
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - Metrics Grid
+
+    private var metricsGrid: some View {
+        LazyVGrid(columns: [
+            GridItem(.flexible()),
+            GridItem(.flexible())
+        ], spacing: 12) {
+            MetricCard(
+                title: "Recovery",
+                value: "\(Int(whoopService.recoveryPercentage))%",
+                icon: "heart.fill",
+                color: recoveryColor
+            )
+
+            MetricCard(
+                title: "Strain",
+                value: String(format: "%.1f", whoopService.strainScore),
+                icon: "flame.fill",
+                color: .orange
+            )
+
+            MetricCard(
+                title: "HRV",
+                value: "\(Int(whoopService.hrvValue)) ms",
+                icon: "waveform.path.ecg",
+                color: .purple
+            )
+
+            MetricCard(
+                title: "Sueño",
+                value: String(format: "%.1fh", whoopService.sleepHours),
+                icon: "moon.fill",
+                color: .indigo
+            )
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var recoveryColor: Color {
+        let recovery = whoopService.recoveryPercentage
+        if recovery >= 67 { return .green }
+        if recovery >= 34 { return .yellow }
+        return .red
+    }
+
+    // MARK: - Plan del Día
+
+    private func planDelDiaCard(plan: PlanDiario) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Plan del día")
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                Spacer()
+                Text("\(plan.caloriasTotales) kcal")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+
+            Text(plan.resumenEstado)
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Divider()
+
+            ForEach(plan.comidas) { comida in
+                ComidaRow(comida: comida)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 16)
+    }
+
+    private var generarPlanButton: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "fork.knife.circle.fill")
+                .font(.system(size: 56))
+                .foregroundStyle(.green)
+
+            Text("Genera tu plan del día")
+                .font(.title3)
+                .fontWeight(.semibold)
+                .foregroundColor(.primary)
+
+            Text("Basado en tus métricas y alimentos disponibles")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 8)
+
+            Button {
+                Task { await generatePlan() }
+            } label: {
+                Text("Generar Plan")
+                    .fontWeight(.semibold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 12)
+                    .background(Color.green)
+                    .clipShape(Capsule())
+            }
+            .disabled(nutritionAI.isLoading)
+            .padding(.top, 4)
+
+            if nutritionAI.isLoading {
+                ProgressView()
+                    .tint(.green)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - Progreso Card
+
+    private func progresoCard(registro: DiaRegistro) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Progreso de hoy")
+                .font(.headline)
+                .foregroundColor(.primary)
+
+            HStack(spacing: 20) {
+                ProgressCircle(
+                    progress: registro.cumplimientoCalorias / 100,
+                    label: "Calorías",
+                    value: "\(Int(registro.caloriasConsumidas))/\(Int(registro.caloriasMeta))"
+                )
+
+                ProgressCircle(
+                    progress: registro.cumplimientoProteina / 100,
+                    label: "Proteína",
+                    value: "\(Int(registro.proteinaConsumida))/\(Int(registro.proteinaMeta))g"
+                )
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - Actions
+
+    private func authenticateWithWhoop() {
+        guard let url = whoopService.getAuthorizationURL() else { return }
+        UIApplication.shared.open(url)
+    }
+
+    private func generatePlan() async {
+        guard let objetivo = objetivoActual else { return }
+
+        let alimentosQuery = FetchDescriptor<Alimento>(
+            predicate: #Predicate { $0.activo }
+        )
+
+        let alimentos = (try? modelContext.fetch(alimentosQuery)) ?? []
+
+        await nutritionAI.generarPlanDiario(
+            objetivo: objetivo,
+            alimentosDisponibles: alimentos,
+            recoveryScore: whoopService.recoveryPercentage,
+            strainScore: whoopService.strainScore,
+            sleepHours: whoopService.sleepHours,
+            workoutPrevisto: nil
+        )
+    }
+}
+
+// MARK: - Supporting Views
+
+struct MetricCard: View {
+    let title: String
+    let value: String
+    let icon: String
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(color)
+                Spacer()
+            }
+
+            Text(value)
+                .font(.title2)
+                .fontWeight(.bold)
+                .foregroundColor(.primary)
+
+            Text(title)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemGray6))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct ComidaRow: View {
+    let comida: RecomendacionComida
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(comida.tipo)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+                Spacer()
+                Text("\(comida.calorias) kcal")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Text(comida.descripcion)
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 12) {
+                MacroTag(label: "P", value: comida.proteina, color: .red)
+                MacroTag(label: "C", value: comida.carbohidratos, color: .blue)
+                MacroTag(label: "G", value: comida.grasa, color: .yellow)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+struct MacroTag: View {
+    let label: String
+    let value: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .fontWeight(.bold)
+            Text("\(value)g")
+                .font(.caption2)
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.3))
+        .clipShape(Capsule())
+    }
+}
+
+struct ProgressCircle: View {
+    let progress: Double
+    let label: String
+    let value: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .stroke(Color.gray.opacity(0.3), lineWidth: 8)
+
+                Circle()
+                    .trim(from: 0, to: min(progress, 1))
+                    .stroke(progressColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+
+                Text("\(Int(progress * 100))%")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.primary)
+            }
+            .frame(width: 60, height: 60)
+
+            Text(label)
+                .font(.caption)
+                .fontWeight(.semibold)
+                .foregroundColor(.primary)
+
+            Text(value)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var progressColor: Color {
+        if progress >= 0.9 && progress <= 1.1 { return .green }
+        if progress >= 0.7 { return .yellow }
+        return .orange
+    }
+}
+
+#Preview {
+    let config = ModelConfiguration(isStoredInMemoryOnly: true)
+    let container = try! ModelContainer(for: Alimento.self, Objetivo.self, DiaRegistro.self, configurations: config)
+    
+    return NavigationStack {
+        DashboardView()
+            .modelContainer(container)
+            .environmentObject(WhoopService())
+            .environmentObject(NutritionAIService())
+    }
+}

@@ -45,6 +45,21 @@ struct DashboardView: View {
             }
             .navigationTitle("Ducode")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                if whoopService.isAuthenticated {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            Task {
+                                print("🔄 [UI] Botón refresh presionado")
+                                await whoopService.fetchAllData()
+                            }
+                        } label: {
+                            Image(systemName: whoopService.isLoading ? "arrow.trianglehead.2.clockwise.rotate.90" : "arrow.clockwise")
+                        }
+                        .disabled(whoopService.isLoading)
+                    }
+                }
+            }
         }
     }
 
@@ -104,9 +119,8 @@ struct DashboardView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(Color.white)
+        .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 20))
-        .padding(.horizontal, 16)
     }
 
     // MARK: - Metrics Grid
@@ -361,10 +375,10 @@ struct MacroTag: View {
             Text("\(value)g")
                 .font(.caption2)
         }
-        .foregroundColor(.white)
+        .foregroundColor(color)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(color.opacity(0.3))
+        .background(color.opacity(0.15))
         .clipShape(Capsule())
     }
 }

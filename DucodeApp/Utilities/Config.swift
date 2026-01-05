@@ -45,7 +45,7 @@ enum AppConfig {
 
     static let whoopAuthURL = "https://api.prod.whoop.com/oauth/oauth2/auth"
     static let whoopTokenURL = "https://api.prod.whoop.com/oauth/oauth2/token"
-    static let whoopAPIBaseURL = "https://api.prod.whoop.com/developer/v1"
+    static let whoopAPIBaseURL = "https://api.prod.whoop.com/developer/v2"
 
     // MARK: - Scopes
 

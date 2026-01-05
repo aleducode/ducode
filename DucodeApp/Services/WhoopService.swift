@@ -5,15 +5,17 @@ import AuthenticationServices
 
 struct WhoopTokenResponse: Codable {
     let accessToken: String
-    let refreshToken: String
+    let refreshToken: String?
     let expiresIn: Int
     let tokenType: String
+    let scope: String?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
         case refreshToken = "refresh_token"
         case expiresIn = "expires_in"
         case tokenType = "token_type"
+        case scope
     }
 }
 
@@ -33,11 +35,12 @@ struct WhoopUser: Codable {
 
 struct WhoopRecovery: Codable {
     let cycleId: Int
-    let sleepId: Int
+    let sleepId: String
     let userId: Int
     let createdAt: String
     let updatedAt: String
-    let score: RecoveryScore
+    let scoreState: String
+    let score: RecoveryScore?
 
     enum CodingKeys: String, CodingKey {
         case cycleId = "cycle_id"
@@ -45,6 +48,7 @@ struct WhoopRecovery: Codable {
         case userId = "user_id"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+        case scoreState = "score_state"
         case score
     }
 
@@ -74,6 +78,8 @@ struct WhoopCycle: Codable {
     let updatedAt: String
     let start: String
     let end: String?
+    let timezoneOffset: String?
+    let scoreState: String
     let score: CycleScore?
 
     enum CodingKeys: String, CodingKey {
@@ -83,6 +89,8 @@ struct WhoopCycle: Codable {
         case updatedAt = "updated_at"
         case start
         case end
+        case timezoneOffset = "timezone_offset"
+        case scoreState = "score_state"
         case score
     }
 
@@ -102,11 +110,12 @@ struct WhoopCycle: Codable {
 }
 
 struct WhoopSleep: Codable {
-    let id: Int
+    let id: String
     let userId: Int
     let createdAt: String
     let start: String
     let end: String
+    let scoreState: String
     let score: SleepScore?
 
     enum CodingKeys: String, CodingKey {
@@ -115,6 +124,7 @@ struct WhoopSleep: Codable {
         case createdAt = "created_at"
         case start
         case end
+        case scoreState = "score_state"
         case score
     }
 
@@ -174,31 +184,44 @@ struct WhoopSleep: Codable {
 }
 
 struct WhoopWorkout: Codable {
-    let id: Int
+    let id: String
+    let v1Id: Int?
     let userId: Int
     let createdAt: String
+    let updatedAt: String
     let start: String
     let end: String
-    let sportId: Int
+    let timezoneOffset: String?
+    let sportId: Int?
+    let sportName: String?
+    let scoreState: String
     let score: WorkoutScore?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case v1Id = "v1_id"
         case userId = "user_id"
         case createdAt = "created_at"
+        case updatedAt = "updated_at"
         case start
         case end
+        case timezoneOffset = "timezone_offset"
         case sportId = "sport_id"
+        case sportName = "sport_name"
+        case scoreState = "score_state"
         case score
     }
 
     struct WorkoutScore: Codable {
-        let strain: Double
-        let averageHeartRate: Int
-        let maxHeartRate: Int
-        let kilojoule: Double
-        let percentRecorded: Double
-        let zoneDuration: ZoneDuration?
+        let strain: Double?
+        let averageHeartRate: Int?
+        let maxHeartRate: Int?
+        let kilojoule: Double?
+        let percentRecorded: Double?
+        let distanceMeter: Double?
+        let altitudeGainMeter: Double?
+        let altitudeChangeMeter: Double?
+        let zoneDurations: ZoneDurations?
 
         enum CodingKeys: String, CodingKey {
             case strain
@@ -206,16 +229,19 @@ struct WhoopWorkout: Codable {
             case maxHeartRate = "max_heart_rate"
             case kilojoule
             case percentRecorded = "percent_recorded"
-            case zoneDuration = "zone_duration"
+            case distanceMeter = "distance_meter"
+            case altitudeGainMeter = "altitude_gain_meter"
+            case altitudeChangeMeter = "altitude_change_meter"
+            case zoneDurations = "zone_durations"
         }
 
-        struct ZoneDuration: Codable {
-            let zoneZeroMilli: Int?
-            let zoneOneMilli: Int?
-            let zoneTwoMilli: Int?
-            let zoneThreeMilli: Int?
-            let zoneFourMilli: Int?
-            let zoneFiveMilli: Int?
+        struct ZoneDurations: Codable {
+            let zoneZeroMilli: Double?
+            let zoneOneMilli: Double?
+            let zoneTwoMilli: Double?
+            let zoneThreeMilli: Double?
+            let zoneFourMilli: Double?
+            let zoneFiveMilli: Double?
 
             enum CodingKeys: String, CodingKey {
                 case zoneZeroMilli = "zone_zero_milli"
@@ -360,9 +386,12 @@ class WhoopService: ObservableObject {
 
             print("🟡 [Whoop] Status code: \(httpResponse.statusCode)")
 
+            // Log raw response for debugging
+            let responseBody = String(data: data, encoding: .utf8) ?? "No body"
+            print("🟡 [Whoop] Response body: \(responseBody)")
+
             if httpResponse.statusCode != 200 {
-                let errorBody = String(data: data, encoding: .utf8) ?? "No body"
-                print("🔴 [Whoop] Error response: \(errorBody)")
+                print("🔴 [Whoop] Error response: \(responseBody)")
                 throw WhoopError.authenticationFailed
             }
 
@@ -370,7 +399,9 @@ class WhoopService: ObservableObject {
             print("🟢 [Whoop] Token recibido correctamente!")
 
             self.accessToken = tokenResponse.accessToken
-            self.refreshToken = tokenResponse.refreshToken
+            if let refresh = tokenResponse.refreshToken {
+                self.refreshToken = refresh
+            }
             self.isAuthenticated = true
             self.isLoading = false
 
@@ -435,10 +466,12 @@ class WhoopService: ObservableObject {
 
     private func makeAuthenticatedRequest<T: Codable>(endpoint: String, type: T.Type) async throws -> T {
         guard let token = accessToken else {
+            print("🔴 [API] No token disponible")
             throw WhoopError.notAuthenticated
         }
 
-        var request = URLRequest(url: URL(string: "\(apiBaseURL)\(endpoint)")!)
+        let url = URL(string: "\(apiBaseURL)\(endpoint)")!
+        var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -448,62 +481,92 @@ class WhoopService: ObservableObject {
         }
 
         if httpResponse.statusCode == 401 {
-            // Token expired, try to refresh
+            print("🟡 [API] Token expirado, intentando refresh...")
             if await refreshAccessToken() {
                 return try await makeAuthenticatedRequest(endpoint: endpoint, type: type)
             } else {
+                print("🔴 [API] Refresh token falló")
                 throw WhoopError.notAuthenticated
             }
         }
 
         guard httpResponse.statusCode == 200 else {
+            let errorBody = String(data: data, encoding: .utf8) ?? "No body"
+            print("🔴 [API] Error \(httpResponse.statusCode) en \(endpoint): \(errorBody)")
             throw WhoopError.apiError(statusCode: httpResponse.statusCode)
         }
 
-        return try JSONDecoder().decode(type, from: data)
+        do {
+            let decoder = JSONDecoder()
+            decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+                positiveInfinity: "Infinity",
+                negativeInfinity: "-Infinity",
+                nan: "NaN"
+            )
+            return try decoder.decode(type, from: data)
+        } catch {
+            let responseBody = String(data: data, encoding: .utf8) ?? "No body"
+            print("🔴 [API] Error decodificando \(endpoint): \(error)")
+            print("🔴 [API] Response: \(responseBody.prefix(500))")
+            throw error
+        }
     }
 
     func fetchAllData() async {
+        print("🔄 [Whoop] Iniciando fetchAllData...")
         isLoading = true
         error = nil
 
         do {
             // Fetch user profile
+            print("🟡 [Whoop] Fetching user profile...")
             currentUser = try await makeAuthenticatedRequest(
                 endpoint: "/user/profile/basic",
                 type: WhoopUser.self
             )
+            print("🟢 [Whoop] User: \(currentUser?.firstName ?? "nil") \(currentUser?.lastName ?? "")")
 
             // Fetch recovery (most recent)
+            print("🟡 [Whoop] Fetching recovery...")
             let recoveryResponse = try await makeAuthenticatedRequest(
                 endpoint: "/recovery?limit=1",
                 type: WhoopPaginatedResponse<WhoopRecovery>.self
             )
             todayRecovery = recoveryResponse.records.first
+            print("🟢 [Whoop] Recovery: \(todayRecovery?.score?.recoveryScore ?? 0)%")
 
             // Fetch current cycle
+            print("🟡 [Whoop] Fetching cycle...")
             let cycleResponse = try await makeAuthenticatedRequest(
                 endpoint: "/cycle?limit=1",
                 type: WhoopPaginatedResponse<WhoopCycle>.self
             )
             todayCycle = cycleResponse.records.first
+            print("🟢 [Whoop] Strain: \(todayCycle?.score?.strain ?? 0)")
 
             // Fetch recent workouts
+            print("🟡 [Whoop] Fetching workouts...")
             let workoutResponse = try await makeAuthenticatedRequest(
                 endpoint: "/activity/workout?limit=5",
                 type: WhoopPaginatedResponse<WhoopWorkout>.self
             )
             recentWorkouts = workoutResponse.records
+            print("🟢 [Whoop] Workouts: \(recentWorkouts.count)")
 
             // Fetch last sleep
+            print("🟡 [Whoop] Fetching sleep...")
             let sleepResponse = try await makeAuthenticatedRequest(
                 endpoint: "/activity/sleep?limit=1",
                 type: WhoopPaginatedResponse<WhoopSleep>.self
             )
             lastSleep = sleepResponse.records.first
+            let sleepMs = lastSleep?.score?.stageSummary.totalInBedTimeMilli ?? 0
+            print("🟢 [Whoop] Sleep: \(Double(sleepMs) / 1000 / 60 / 60)h")
 
+            print("✅ [Whoop] fetchAllData completado!")
             isLoading = false
         } catch {
+            print("🔴 [Whoop] Error en fetchAllData: \(error)")
             self.error = error.localizedDescription
             isLoading = false
         }
@@ -512,7 +575,7 @@ class WhoopService: ObservableObject {
     // MARK: - Computed Properties for UI
 
     var recoveryPercentage: Double {
-        todayRecovery?.score.recoveryScore ?? 0
+        todayRecovery?.score?.recoveryScore ?? 0
     }
 
     var strainScore: Double {
@@ -520,11 +583,11 @@ class WhoopService: ObservableObject {
     }
 
     var hrvValue: Double {
-        todayRecovery?.score.hrvRmssd ?? 0
+        todayRecovery?.score?.hrvRmssd ?? 0
     }
 
     var restingHeartRate: Double {
-        todayRecovery?.score.restingHeartRate ?? 0
+        todayRecovery?.score?.restingHeartRate ?? 0
     }
 
     var kilojoulesSpent: Double {

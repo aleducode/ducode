@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 77;
+	objectVersion = 63;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -35,7 +35,7 @@
 		BCA4032DE1E3C3C4BBC38AA1 /* InventarioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventarioView.swift; sourceTree = "<group>"; };
 		C1806CABBAB30112A6606F19 /* WhoopService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoopService.swift; sourceTree = "<group>"; };
 		CFF715553D3CE0A217FC2B70 /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
-		ED4901C52DCECE388F031B73 /* DucodeApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DucodeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		ED4901C52DCECE388F031B73 /* DucodeApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DucodeApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F3F569822A41CF3A131CC81F /* DucodeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DucodeApp.swift; sourceTree = "<group>"; };
 		FC835321DF1C5F3A55DD266D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -167,7 +167,6 @@
 			);
 			mainGroup = 0ED2859206A1F107A39E66A3;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -216,6 +215,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9WJGR2VP8X;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DucodeApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -294,6 +294,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9WJGR2VP8X;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DucodeApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

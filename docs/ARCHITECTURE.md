@@ -16,28 +16,29 @@
 │  ┌─────────┴───────────────┴───────────────┴───────────────┴─────────┐  │
 │  │                          Service Layer                             │  │
 │  │  ┌─────────────────────────┐  ┌─────────────────────────────────┐  │  │
-│  │  │      WhoopService       │  │        ClaudeService            │  │  │
-│  │  │  • OAuth Authentication │  │  • Plan Generation              │  │  │
+│  │  │      WhoopService       │  │      NutritionAIService         │  │  │
+│  │  │  • OAuth 2.0            │  │  • Plan Generation              │  │  │
 │  │  │  • Fetch Recovery       │  │  • Prompt Construction          │  │  │
 │  │  │  • Fetch Strain/Sleep   │  │  • Response Parsing             │  │  │
-│  │  │  • Token Management     │  │                                 │  │  │
+│  │  │  • Fetch Workouts       │  │  • Claude API                   │  │  │
+│  │  │  • API v2               │  │                                 │  │  │
 │  │  └───────────┬─────────────┘  └────────────────┬────────────────┘  │  │
 │  └──────────────┼─────────────────────────────────┼──────────────────┘  │
 │                 │                                 │                      │
 │  ┌──────────────┼─────────────────────────────────┼──────────────────┐  │
 │  │              │      Data Layer                 │                  │  │
 │  │  ┌───────────▼───────────┐  ┌──────────────────▼───────────────┐  │  │
-│  │  │      Keychain         │  │           SwiftData              │  │  │
-│  │  │  • Access Token       │  │  • Alimento                      │  │  │
-│  │  │  • Refresh Token      │  │  • Objetivo                      │  │  │
-│  │  │                       │  │  • DiaRegistro                   │  │  │
+│  │  │      AppConfig        │  │           SwiftData              │  │  │
+│  │  │  • Whoop Credentials  │  │  • Alimento                      │  │  │
+│  │  │  • Claude API Key     │  │  • Objetivo                      │  │  │
+│  │  │  • URLs               │  │  • DiaRegistro                   │  │  │
 │  │  └───────────────────────┘  └──────────────────────────────────┘  │  │
 │  └───────────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────┘
                     │                                 │
                     ▼                                 ▼
          ┌──────────────────┐              ┌──────────────────┐
-         │    Whoop API     │              │   Claude API     │
+         │   Whoop API v2   │              │   Claude API     │
          │  api.prod.whoop  │              │  api.anthropic   │
          └──────────────────┘              └──────────────────┘
 ```
@@ -51,41 +52,52 @@ Implementada con **SwiftUI**, responsable de:
 - Manejar interacciones del usuario
 - Observar cambios en los servicios (@EnvironmentObject)
 - Consultar datos locales (@Query)
+- Soporte para Light/Dark Mode
 
 **Componentes:**
 | Vista | Responsabilidad |
 |-------|-----------------|
-| `ContentView` | TabView principal, navegación |
-| `DashboardView` | Métricas Whoop, plan del día, progreso |
+| `ContentView` | TabView principal con estilo clasico |
+| `DashboardView` | Metricas Whoop, plan del dia, progreso, boton refresh |
 | `RegistroComidaView` | Registrar comidas consumidas |
 | `InventarioView` | CRUD de alimentos disponibles |
 | `ObjetivoView` | Configurar metas nutricionales |
 
+**Subcomponentes de Dashboard:**
+- `MetricCard` - Card individual para metrica
+- `ComidaRow` - Fila de comida en el plan
+- `MacroTag` - Tag de macronutriente (P/C/G)
+- `ProgressCircle` - Circulo de progreso
+
 ### 2. Service Layer
 
-Servicios **@MainActor** que manejan lógica de negocio y comunicación externa:
+Servicios **@MainActor** que manejan logica de negocio y comunicacion externa:
 
 **WhoopService:**
 ```
 Responsabilidades:
 ├── OAuth 2.0 Flow
-│   ├── Generar URL de autorización
+│   ├── Generar URL de autorizacion
 │   ├── Manejar callback con code
 │   ├── Intercambiar code por tokens
 │   └── Refrescar tokens expirados
-├── API Calls
-│   ├── Fetch user profile
-│   ├── Fetch recovery data
-│   ├── Fetch cycle (strain)
-│   ├── Fetch sleep data
-│   └── Fetch workouts
+├── API Calls (v2)
+│   ├── GET /v2/user/profile/basic
+│   ├── GET /v2/recovery
+│   ├── GET /v2/cycle
+│   ├── GET /v2/activity/sleep
+│   └── GET /v2/activity/workout
 └── State Management
     ├── isAuthenticated
     ├── isLoading
-    └── Published data objects
+    ├── currentUser
+    ├── todayRecovery
+    ├── todayCycle
+    ├── lastSleep
+    └── recentWorkouts
 ```
 
-**ClaudeService:**
+**NutritionAIService:**
 ```
 Responsabilidades:
 ├── Prompt Engineering
@@ -97,57 +109,102 @@ Responsabilidades:
 │   └── Parsear respuesta JSON
 └── Plan Generation
     ├── Generar plan diario
-    └── Estructurar comidas
+    └── Estructurar RecomendacionComida[]
 ```
 
-### 3. Data Layer
+### 3. Configuration Layer
+
+**AppConfig (Config.swift):**
+```
+Responsabilidades:
+├── Leer credenciales de Info.plist
+│   ├── whoopClientId
+│   ├── whoopClientSecret
+│   └── claudeApiKey
+├── URLs constantes
+│   ├── whoopAuthURL
+│   ├── whoopTokenURL
+│   └── whoopAPIBaseURL (v2)
+└── Configuraciones
+    ├── whoopScopes
+    ├── whoopRedirectUri
+    └── claudeModel
+```
+
+**Flujo de configuracion:**
+```
+Secrets.xcconfig → project.yml → Info.plist → AppConfig → Services
+```
+
+### 4. Data Layer
 
 **SwiftData (Persistencia local):**
 - Modelos: `Alimento`, `Objetivo`, `DiaRegistro`
 - ModelContainer configurado en `DucodeApp.swift`
 - Queries reactivos con `@Query`
 
-**Keychain (Datos sensibles):**
-- `whoop_access_token`
-- `whoop_refresh_token`
+**Modelos Whoop (en WhoopService.swift):**
+- `WhoopTokenResponse`
+- `WhoopUser`
+- `WhoopRecovery` + `RecoveryScore`
+- `WhoopCycle` + `CycleScore`
+- `WhoopSleep` + `SleepScore` + `StageSummary`
+- `WhoopWorkout` + `WorkoutScore` + `ZoneDurations`
+- `WhoopPaginatedResponse<T>`
 
-## Patrones de Diseño
+## Patrones de Diseno
 
 ### MVVM Simplificado
 - **View**: SwiftUI Views
 - **ViewModel**: Services como @StateObject/@EnvironmentObject
-- **Model**: SwiftData @Model classes
+- **Model**: SwiftData @Model classes + API Response structs
 
 ### Dependency Injection
 ```swift
 // En DucodeApp.swift
 @StateObject private var whoopService = WhoopService()
-@StateObject private var claudeService = ClaudeService()
+@StateObject private var nutritionAI = NutritionAIService()
 
 // Inyectados via environment
 ContentView()
     .environmentObject(whoopService)
-    .environmentObject(claudeService)
+    .environmentObject(nutritionAI)
 ```
 
-### Repository Pattern (implícito)
-- SwiftData actúa como repositorio local
-- Services actúan como repositorios remotos
+### Configuracion Centralizada
+```swift
+// En cualquier servicio
+private let clientId = AppConfig.whoopClientId
+private let apiKey = AppConfig.claudeApiKey
+```
 
 ## Flujo de Datos
 
+### Whoop Data Flow
 ```
 ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Whoop     │────►│   Service   │────►│    View     │
-│    API      │     │   (fetch)   │     │  (display)  │
+│   Whoop     │────►│   Whoop     │────►│  Dashboard  │
+│   API v2    │     │  Service    │     │    View     │
 └─────────────┘     └─────────────┘     └─────────────┘
                           │
                           ▼
                     ┌─────────────┐
-                    │  SwiftData  │
-                    │   (cache)   │
+                    │ @Published  │
+                    │   State     │
                     └─────────────┘
+```
 
+### Plan Generation Flow
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│  Whoop +    │────►│ NutritionAI │────►│  Dashboard  │
+│  Objetivo + │     │  Service    │     │    View     │
+│  Alimentos  │     │  (Claude)   │     │             │
+└─────────────┘     └─────────────┘     └─────────────┘
+```
+
+### User Input Flow
+```
 ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
 │    User     │────►│    View     │────►│  SwiftData  │
 │   Input     │     │   (form)    │     │   (save)    │
@@ -156,18 +213,51 @@ ContentView()
 
 ## Consideraciones de Seguridad
 
-1. **Tokens en Keychain**: No en UserDefaults
-2. **HTTPS only**: NSAppTransportSecurity configurado
-3. **Client Secret**: Almacenado en app (aceptable para uso personal)
-4. **No logging de tokens**: Evitar exponer en consola
+1. **Credenciales en xcconfig**: No hardcodeadas en codigo
+2. **xcconfig en .gitignore**: No se sube al repositorio
+3. **Info.plist como puente**: Variables accesibles en runtime
+4. **HTTPS only**: Todas las comunicaciones cifradas
+5. **OAuth 2.0**: Flujo estandar para Whoop
+6. **API Key en header**: Claude requiere x-api-key
+
+## Manejo de Errores
+
+### WhoopService
+```swift
+enum WhoopError: LocalizedError {
+    case notAuthenticated
+    case authenticationFailed
+    case tokenRefreshFailed
+    case invalidResponse
+    case apiError(statusCode: Int)
+}
+```
+
+### NutritionAIService
+```swift
+enum NutritionAIError: LocalizedError {
+    case apiError
+    case noContent
+}
+```
+
+## Logging
+
+Sistema de logs con emojis para debugging:
+- 🔵 OAuth events
+- 🟡 API requests in progress
+- 🟢 Success
+- 🔴 Errors
+- 🔄 Refresh/reload
+- ✅ Complete
 
 ## Escalabilidad Futura
 
-Si se quisiera escalar a múltiples usuarios:
+Si se quisiera escalar a multiples usuarios:
 
 ```
 Actual (Personal):
-[iOS App] ──────► [Whoop API]
+[iOS App] ──────► [Whoop API v2]
     │
     └──────────► [Claude API]
 

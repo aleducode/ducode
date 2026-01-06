@@ -48,8 +48,10 @@ enum AppConfig {
     static let whoopAPIBaseURL = "https://api.prod.whoop.com/developer/v2"
 
     // MARK: - Scopes
+    // "offline" es necesario para obtener refresh_token
 
     static let whoopScopes = [
+        "offline",
         "read:recovery",
         "read:cycles",
         "read:workout",

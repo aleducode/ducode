@@ -1,11 +1,27 @@
 # Integraciones Externas
 
-## 1. Whoop API
+## 1. Whoop API v2
 
-### Descripción
-Whoop es un wearable de fitness que trackea recovery, strain, sueño y HRV. La API permite acceder a estos datos para personalizar recomendaciones.
+### Descripcion
 
-### Autenticación: OAuth 2.0
+Whoop es un wearable de fitness que trackea recovery, strain, sueno y HRV. Usamos la **API v2** para acceder a estos datos y personalizar recomendaciones nutricionales.
+
+**Documentacion oficial**: [developer.whoop.com](https://developer.whoop.com)
+
+### Datos que Obtenemos de Whoop
+
+| Metrica | Descripcion | Uso en la App |
+|---------|-------------|---------------|
+| **Recovery Score** | Porcentaje de recuperacion (0-100%) | Ajustar calorias del dia |
+| **Strain** | Nivel de esfuerzo acumulado (0-21) | Calcular necesidad energetica |
+| **HRV** | Variabilidad del ritmo cardiaco (ms) | Indicador de estado fisico |
+| **Resting Heart Rate** | Frecuencia cardiaca en reposo | Indicador de recuperacion |
+| **Sleep Hours** | Horas de sueno | Ajustar recomendaciones |
+| **Sleep Performance** | Calidad del sueno (%) | Contexto para IA |
+| **Workouts** | Entrenamientos realizados | Calcular gasto calorico |
+| **User Profile** | Nombre del usuario | Personalizacion |
+
+### Autenticacion: OAuth 2.0
 
 ```
 ┌─────────────┐                                    ┌─────────────┐
@@ -13,7 +29,7 @@ Whoop es un wearable de fitness que trackea recovery, strain, sueño y HRV. La A
 └──────┬──────┘                                    └──────┬──────┘
        │                                                  │
        │  1. User taps "Conectar Whoop"                   │
-       │────────────────────────────────────────────────► │
+       │─────────────────────────────────────────────────►│
        │     GET /oauth/oauth2/auth                       │
        │     ?client_id=xxx                               │
        │     &redirect_uri=ducode://oauth/callback        │
@@ -21,82 +37,172 @@ Whoop es un wearable de fitness que trackea recovery, strain, sueño y HRV. La A
        │     &scope=read:recovery read:cycles...          │
        │                                                  │
        │  2. User logs in & authorizes                    │
-       │◄──────────────────────────────────────────────── │
+       │◄─────────────────────────────────────────────────│
        │     302 Redirect to ducode://oauth/callback      │
        │     ?code=AUTHORIZATION_CODE                     │
        │                                                  │
        │  3. Exchange code for token                      │
-       │────────────────────────────────────────────────► │
+       │─────────────────────────────────────────────────►│
        │     POST /oauth/oauth2/token                     │
        │     grant_type=authorization_code                │
        │     code=AUTHORIZATION_CODE                      │
        │     client_id & client_secret                    │
        │                                                  │
        │  4. Receive tokens                               │
-       │◄──────────────────────────────────────────────── │
-       │     { access_token, refresh_token, expires_in }  │
+       │◄─────────────────────────────────────────────────│
+       │     { access_token, expires_in, scope }          │
        │                                                  │
 ```
 
-### Endpoints Utilizados
+### Endpoints Utilizados (API v2)
 
-| Endpoint | Método | Descripción | Scope Requerido |
+| Endpoint | Metodo | Descripcion | Scope Requerido |
 |----------|--------|-------------|-----------------|
-| `/v1/user/profile/basic` | GET | Perfil del usuario | `read:profile` |
-| `/v1/recovery` | GET | Recovery scores | `read:recovery` |
-| `/v1/cycle` | GET | Strain diario | `read:cycles` |
-| `/v1/activity/sleep` | GET | Datos de sueño | `read:sleep` |
-| `/v1/activity/workout` | GET | Entrenamientos | `read:workout` |
+| `/v2/user/profile/basic` | GET | Perfil del usuario | `read:profile` |
+| `/v2/recovery` | GET | Recovery scores (paginado) | `read:recovery` |
+| `/v2/cycle` | GET | Ciclos fisiologicos/Strain (paginado) | `read:cycles` |
+| `/v2/activity/sleep` | GET | Datos de sueno (paginado) | `read:sleep` |
+| `/v2/activity/workout` | GET | Entrenamientos (paginado) | `read:workout` |
 
-### Respuestas de Ejemplo
+**Base URL**: `https://api.prod.whoop.com/developer/v2`
 
-**Recovery:**
+### Estructura de Respuestas
+
+#### User Profile
+```json
+{
+  "user_id": 27249357,
+  "email": "usuario@email.com",
+  "first_name": "Juan",
+  "last_name": "Du"
+}
+```
+
+#### Recovery
 ```json
 {
   "records": [{
-    "cycle_id": 12345,
+    "cycle_id": 1236442864,
+    "sleep_id": "3ab78770-abd8-480b-a101-dd8b24040ffd",
+    "user_id": 27249357,
+    "created_at": "2026-01-04T16:09:47.581Z",
+    "updated_at": "2026-01-04T16:09:47.581Z",
+    "score_state": "SCORED",
     "score": {
-      "recovery_score": 78,
-      "resting_heart_rate": 52,
-      "hrv_rmssd_milli": 45.2,
-      "spo2_percentage": 97.5,
-      "skin_temp_celsius": 36.8
+      "user_calibrating": false,
+      "recovery_score": 49.0,
+      "resting_heart_rate": 63.0,
+      "hrv_rmssd_milli": 36.088436,
+      "spo2_percentage": 97.36364,
+      "skin_temp_celsius": 32.373
+    }
+  }],
+  "next_token": "eyIkIjoib0AxIiwibyI6MX0="
+}
+```
+
+#### Cycle (Strain)
+```json
+{
+  "records": [{
+    "id": 1236442864,
+    "user_id": 27249357,
+    "created_at": "2026-01-04T16:09:42.407Z",
+    "updated_at": "2026-01-05T06:47:56.302Z",
+    "start": "2026-01-04T06:35:03.260Z",
+    "end": null,
+    "timezone_offset": "-05:00",
+    "score_state": "SCORED",
+    "score": {
+      "strain": 6.265218,
+      "kilojoule": 8003.789,
+      "average_heart_rate": 69,
+      "max_heart_rate": 144
+    }
+  }],
+  "next_token": "..."
+}
+```
+
+#### Workout
+```json
+{
+  "records": [{
+    "id": "8efe9f39-c0cb-48d7-a7df-4d4c3bacfe4b",
+    "user_id": 27249357,
+    "created_at": "2026-01-05T05:30:36.186Z",
+    "start": "2026-01-05T04:35:32.000Z",
+    "end": "2026-01-05T05:16:35.000Z",
+    "timezone_offset": "-05:00",
+    "sport_name": "cycling",
+    "score_state": "SCORED",
+    "score": {
+      "strain": 6.024919,
+      "average_heart_rate": 114,
+      "max_heart_rate": 144,
+      "kilojoule": 754.39343,
+      "percent_recorded": 1.0,
+      "zone_durations": {
+        "zone_zero_milli": 0,
+        "zone_one_milli": 120000,
+        "zone_two_milli": 300000,
+        "zone_three_milli": 180000,
+        "zone_four_milli": 60000,
+        "zone_five_milli": 0
+      }
     }
   }]
 }
 ```
 
-**Cycle (Strain):**
+#### Sleep
 ```json
 {
   "records": [{
-    "id": 67890,
+    "id": "3ab78770-abd8-480b-a101-dd8b24040ffd",
+    "user_id": 27249357,
+    "created_at": "2026-01-04T16:09:47.581Z",
+    "start": "2026-01-04T04:30:00.000Z",
+    "end": "2026-01-04T11:30:00.000Z",
+    "score_state": "SCORED",
     "score": {
-      "strain": 14.2,
-      "kilojoule": 2850,
-      "average_heart_rate": 72,
-      "max_heart_rate": 175
+      "stage_summary": {
+        "total_in_bed_time_milli": 25200000,
+        "total_awake_time_milli": 1800000,
+        "total_light_sleep_time_milli": 10800000,
+        "total_slow_wave_sleep_time_milli": 5400000,
+        "total_rem_sleep_time_milli": 7200000,
+        "sleep_cycle_count": 4,
+        "disturbance_count": 2
+      },
+      "sleep_needed": {
+        "baseline_milli": 28800000,
+        "need_from_sleep_debt_milli": 3600000,
+        "need_from_recent_strain_milli": 1800000
+      },
+      "respiratory_rate": 14.5,
+      "sleep_performance_percentage": 85.0,
+      "sleep_efficiency_percentage": 92.0
     }
   }]
 }
 ```
 
-### Configuración Requerida
+### Notas Importantes de la API v2
 
-1. Registrarse en [developer.whoop.com](https://developer.whoop.com)
-2. Crear una aplicación
-3. Configurar redirect URI: `ducode://oauth/callback`
-4. Obtener `client_id` y `client_secret`
-5. Solicitar scopes necesarios
+1. **IDs mixtos**: Algunos IDs son enteros (`cycle_id`), otros son UUIDs string (`sleep_id`, `workout.id`)
+2. **score_state**: Puede ser `SCORED`, `PENDING_SCORE`, o `UNSCORABLE`
+3. **score opcional**: Solo presente cuando `score_state` es `SCORED`
+4. **Paginacion**: Usa `next_token` para obtener mas registros
+5. **Numeros flotantes**: Algunos valores pueden tener precision extendida
 
 ### Manejo de Tokens
 
 ```swift
 // Guardado seguro en Keychain
 KeychainHelper.save(key: "whoop_access_token", value: token)
-KeychainHelper.save(key: "whoop_refresh_token", value: refresh)
 
-// Refresh automático cuando expira (401)
+// Refresh automatico cuando expira (401)
 if httpResponse.statusCode == 401 {
     if await refreshAccessToken() {
         // Reintentar request original
@@ -104,14 +210,31 @@ if httpResponse.statusCode == 401 {
 }
 ```
 
+### Interpretacion de Metricas
+
+#### Recovery Score
+| Rango | Estado | Recomendacion Nutricional |
+|-------|--------|---------------------------|
+| 67-100% | Verde (Alto) | Calorias normales, puede entrenar fuerte |
+| 34-66% | Amarillo (Medio) | Reducir 5-10% calorias, entreno moderado |
+| 0-33% | Rojo (Bajo) | Reducir 10-15% calorias, descanso |
+
+#### Strain
+| Rango | Intensidad | Ajuste Calorico |
+|-------|------------|-----------------|
+| 0-9 | Bajo | Base |
+| 10-14 | Moderado | +200-400 kcal |
+| 15-18 | Alto | +400-600 kcal |
+| 18-21 | Extremo | +600-800 kcal |
+
 ---
 
 ## 2. Claude API (Anthropic)
 
-### Descripción
-Claude es un LLM de Anthropic usado para generar planes de comida personalizados basados en el contexto del usuario.
+### Descripcion
+Claude es un LLM de Anthropic usado para generar planes de comida personalizados basados en el contexto del usuario y datos de Whoop.
 
-### Autenticación
+### Autenticacion
 API Key simple en header `x-api-key`.
 
 ### Endpoint
@@ -136,32 +259,29 @@ Body:
 
 ### Estructura del Prompt
 
-El prompt se construye dinámicamente con:
+El prompt se construye dinamicamente con:
 
 ```
-1. ROL
-   "Eres un nutricionista deportivo experto..."
-
-2. OBJETIVO DEL USUARIO
-   - Tipo: Pérdida/Mantenimiento/Ganancia
+1. OBJETIVO DEL USUARIO
+   - Tipo: Perdida/Mantenimiento/Ganancia
    - Peso actual y meta
-   - Calorías y proteína objetivo
+   - Calorias y proteina objetivo
 
-3. ESTADO ACTUAL (Whoop)
+2. ESTADO ACTUAL (Whoop)
    - Recovery score
    - Strain de ayer
-   - Horas de sueño
+   - Horas de sueno
    - Entrenamiento previsto
 
-4. ALIMENTOS DISPONIBLES
+3. ALIMENTOS DISPONIBLES
    Lista de alimentos con macros
 
-5. INSTRUCCIONES
+4. INSTRUCCIONES
    - Ajustar por recovery
    - Usar solo alimentos listados
-   - Distribuir proteína
+   - Distribuir proteina
 
-6. FORMATO DE RESPUESTA
+5. FORMATO DE RESPUESTA
    JSON estructurado
 ```
 
@@ -169,47 +289,30 @@ El prompt se construye dinámicamente con:
 
 ```json
 {
-  "resumen": "Con 78% recovery y entrenamiento de fuerza previsto...",
-  "calorias_ajustadas": 2400,
+  "resumen": "Con 49% recovery, dia de recuperacion moderada...",
+  "calorias_ajustadas": 2200,
   "proteina_total": 160,
   "comidas": [
     {
       "tipo": "Desayuno",
-      "hora_sugerida": "7:30",
-      "descripcion": "Desayuno alto en proteína para día de entrenamiento",
-      "alimentos": ["Avena - 80g", "Whey protein - 30g", "Plátano - 1 unidad"],
-      "calorias": 520,
-      "proteina": 45,
-      "carbohidratos": 65,
-      "grasa": 8
-    },
-    ...
+      "descripcion": "Desayuno balanceado",
+      "alimentos": ["Avena - 80g", "Huevos - 2 unidades"],
+      "calorias": 450,
+      "proteina": 25,
+      "carbohidratos": 50,
+      "grasa": 15
+    }
   ],
   "consejos": [
-    "Hidratarse bien antes del entrenamiento",
-    "Consumir proteína dentro de 2h post-entreno"
+    "Hidratarse bien",
+    "Priorizar descanso hoy"
   ]
 }
 ```
 
-### Parsing de Respuesta
-
-```swift
-// Limpiar posible markdown
-let cleanJson = response
-    .replacingOccurrences(of: "```json", with: "")
-    .replacingOccurrences(of: "```", with: "")
-
-// Parsear JSON
-let json = try JSONSerialization.jsonObject(with: data)
-
-// Extraer datos
-let comidas = json["comidas"] as? [[String: Any]]
-```
-
 ### Consideraciones de Costo
 
-| Modelo | Input | Output | Estimado/día |
+| Modelo | Input | Output | Estimado/dia |
 |--------|-------|--------|--------------|
 | claude-sonnet-4-20250514 | $3/1M tokens | $15/1M tokens | ~$0.02-0.05 |
 
@@ -219,7 +322,7 @@ Para uso personal: ~$1-5 USD/mes
 
 ## 3. Deep Links (URL Scheme)
 
-### Configuración
+### Configuracion
 
 **Info.plist:**
 ```xml
@@ -240,7 +343,7 @@ Para uso personal: ~$1-5 USD/mes
 // En DucodeApp.swift
 .onOpenURL { url in
     // url = ducode://oauth/callback?code=xxx
-    if url.scheme == "ducode" && url.host == "oauth" {
+    if url.scheme == "ducode" {
         Task {
             await whoopService.handleOAuthCallback(url: url)
         }
@@ -250,7 +353,7 @@ Para uso personal: ~$1-5 USD/mes
 
 ### URLs Soportadas
 
-| URL | Acción |
+| URL | Accion |
 |-----|--------|
 | `ducode://oauth/callback?code=xxx` | Procesar OAuth callback de Whoop |
 
@@ -268,18 +371,18 @@ Para uso personal: ~$1-5 USD/mes
            ▼                 ▼                 ▼
     ┌─────────────┐   ┌─────────────┐   ┌─────────────┐
     │   Whoop     │   │   Claude    │   │   iOS       │
-    │    API      │   │    API      │   │  Keychain   │
+    │   API v2    │   │    API      │   │  Keychain   │
     ├─────────────┤   ├─────────────┤   ├─────────────┤
     │ OAuth 2.0   │   │ API Key     │   │ Secure      │
     │ REST API    │   │ REST API    │   │ Storage     │
     │ JSON        │   │ JSON        │   │             │
     └─────────────┘   └─────────────┘   └─────────────┘
            │                 │                 │
-           │                 │                 │
     ┌──────┴──────┐   ┌──────┴──────┐   ┌──────┴──────┐
-    │ Recovery    │   │ Nutrition   │   │ Tokens      │
-    │ Strain      │   │ Plans       │   │             │
+    │ Recovery    │   │ Nutrition   │   │ Access      │
+    │ Strain      │   │ Plans       │   │ Token       │
     │ Sleep       │   │             │   │             │
     │ Workouts    │   │             │   │             │
+    │ Profile     │   │             │   │             │
     └─────────────┘   └─────────────┘   └─────────────┘
 ```

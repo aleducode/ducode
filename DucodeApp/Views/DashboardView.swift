@@ -47,10 +47,19 @@ struct DashboardView: View {
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 if whoopService.isAuthenticated {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            print("🔴 [UI] Boton logout presionado")
+                            whoopService.logout()
+                        } label: {
+                            Image(systemName: "rectangle.portrait.and.arrow.right")
+                        }
+                    }
+
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             Task {
-                                print("🔄 [UI] Botón refresh presionado")
+                                print("🔄 [UI] Boton refresh presionado")
                                 await whoopService.fetchAllData()
                             }
                         } label: {
@@ -334,31 +343,82 @@ struct MetricCard: View {
 
 struct ComidaRow: View {
     let comida: RecomendacionComida
+    @State private var isExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            // Header: Tipo de comida y calorías
             HStack {
                 Text(comida.tipo)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.primary)
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.secondary)
+                    .textCase(.uppercase)
                 Spacer()
                 Text("\(comida.calorias) kcal")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.orange)
+            }
+
+            // Nombre del plato
+            Text(comida.nombrePlato)
+                .font(.headline)
+                .foregroundColor(.primary)
+
+            // Descripción breve
+            if !comida.descripcion.isEmpty {
+                Text(comida.descripcion)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
 
-            Text(comida.descripcion)
-                .font(.caption)
-                .foregroundColor(.secondary)
-
+            // Macros
             HStack(spacing: 12) {
                 MacroTag(label: "P", value: comida.proteina, color: .red)
                 MacroTag(label: "C", value: comida.carbohidratos, color: .blue)
                 MacroTag(label: "G", value: comida.grasa, color: .yellow)
             }
+
+            // Ingredientes expandibles
+            if !comida.ingredientes.isEmpty {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Text(isExpanded ? "Ocultar ingredientes" : "Ver ingredientes")
+                            .font(.caption)
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption)
+                    }
+                    .foregroundColor(.accentColor)
+                }
+
+                if isExpanded {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(comida.ingredientes) { ingrediente in
+                            HStack {
+                                Text("•")
+                                    .foregroundColor(.secondary)
+                                Text(ingrediente.nombre)
+                                    .font(.caption)
+                                if !ingrediente.cantidad.isEmpty {
+                                    Spacer()
+                                    Text(ingrediente.cantidad)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.leading, 8)
+                    .padding(.top, 4)
+                }
+            }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 }
 

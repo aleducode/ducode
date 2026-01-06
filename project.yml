@@ -52,3 +52,8 @@ targets:
         WHOOP_CLIENT_ID: $(WHOOP_CLIENT_ID)
         WHOOP_CLIENT_SECRET: $(WHOOP_CLIENT_SECRET)
         CLAUDE_API_KEY: $(CLAUDE_API_KEY)
+        UIBackgroundModes:
+          - fetch
+          - processing
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.ducode.app.whoop.sync

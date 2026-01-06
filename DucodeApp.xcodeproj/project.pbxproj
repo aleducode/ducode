@@ -8,15 +8,19 @@
 
 /* Begin PBXBuildFile section */
 		18E44F7A3C0485C056CCDE66 /* WhoopService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1806CABBAB30112A6606F19 /* WhoopService.swift */; };
+		1F3BB41ACC74448A328D8820 /* WhoopHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41061145CD2BD7CE2AEF93B /* WhoopHistory.swift */; };
 		26F50F783C2081415FE4FA01 /* ObjetivoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 468824C0B0CA9209A1C5CC81 /* ObjetivoView.swift */; };
 		2F8367C89FAE7C8DAF427217 /* Alimento.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BCF8CB759F1F15A472B46D3 /* Alimento.swift */; };
 		36DBC0C4904632969BB2A4F2 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 24B908192BE9FF7E7B91C623 /* LaunchScreen.storyboard */; };
 		39C9DB7CDC2765101910F675 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC835321DF1C5F3A55DD266D /* ContentView.swift */; };
+		42E20860CCB084FF6B86C2FF /* WhoopSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8060E74E153DA8038EA83CBA /* WhoopSyncService.swift */; };
 		66EC040DFAA667A58A646573 /* DucodeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3F569822A41CF3A131CC81F /* DucodeApp.swift */; };
 		6A5332ABE389F41AA1FA62D7 /* RegistroComidaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E2815FE46C169AE97B4FCB2 /* RegistroComidaView.swift */; };
 		6D52EC81A5853942D1ACD39E /* NutritionAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FADF104DF262196BC2ABCD6 /* NutritionAIService.swift */; };
 		747C6B9CE2C1F2253E095F2C /* InventarioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCA4032DE1E3C3C4BBC38AA1 /* InventarioView.swift */; };
 		8C8C010E397E128085E7CE47 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFF715553D3CE0A217FC2B70 /* Config.swift */; };
+		AC457BBF86F09AB1A8C51921 /* WorkoutsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6934F0B426907E06A7D26475 /* WorkoutsView.swift */; };
+		C276BAA168AB7E5D267D0130 /* WhoopHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94A624353BAAEA629AEB72F9 /* WhoopHistoryView.swift */; };
 		D393D1FA0A2669498996CFB3 /* DiaRegistro.swift in Sources */ = {isa = PBXBuildFile; fileRef = B361559EF052140289E4A4DE /* DiaRegistro.swift */; };
 		D83FB054333ADB621D13714F /* Objetivo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94863BBAB93EEC48A1CE3AD3 /* Objetivo.swift */; };
 		DA23F429C1A7BFC624313380 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B23854BC8247E0BFA0D5092 /* DashboardView.swift */; };
@@ -30,7 +34,11 @@
 		468824C0B0CA9209A1C5CC81 /* ObjetivoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjetivoView.swift; sourceTree = "<group>"; };
 		4C30AD80EE13BCDE2775ACED /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
 		5E2815FE46C169AE97B4FCB2 /* RegistroComidaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegistroComidaView.swift; sourceTree = "<group>"; };
+		6934F0B426907E06A7D26475 /* WorkoutsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutsView.swift; sourceTree = "<group>"; };
+		8060E74E153DA8038EA83CBA /* WhoopSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoopSyncService.swift; sourceTree = "<group>"; };
 		94863BBAB93EEC48A1CE3AD3 /* Objetivo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Objetivo.swift; sourceTree = "<group>"; };
+		94A624353BAAEA629AEB72F9 /* WhoopHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoopHistoryView.swift; sourceTree = "<group>"; };
+		A41061145CD2BD7CE2AEF93B /* WhoopHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoopHistory.swift; sourceTree = "<group>"; };
 		B361559EF052140289E4A4DE /* DiaRegistro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaRegistro.swift; sourceTree = "<group>"; };
 		BCA4032DE1E3C3C4BBC38AA1 /* InventarioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventarioView.swift; sourceTree = "<group>"; };
 		C1806CABBAB30112A6606F19 /* WhoopService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhoopService.swift; sourceTree = "<group>"; };
@@ -86,6 +94,7 @@
 				1BCF8CB759F1F15A472B46D3 /* Alimento.swift */,
 				B361559EF052140289E4A4DE /* DiaRegistro.swift */,
 				94863BBAB93EEC48A1CE3AD3 /* Objetivo.swift */,
+				A41061145CD2BD7CE2AEF93B /* WhoopHistory.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -98,6 +107,8 @@
 				BCA4032DE1E3C3C4BBC38AA1 /* InventarioView.swift */,
 				468824C0B0CA9209A1C5CC81 /* ObjetivoView.swift */,
 				5E2815FE46C169AE97B4FCB2 /* RegistroComidaView.swift */,
+				94A624353BAAEA629AEB72F9 /* WhoopHistoryView.swift */,
+				6934F0B426907E06A7D26475 /* WorkoutsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -123,6 +134,7 @@
 			children = (
 				2FADF104DF262196BC2ABCD6 /* NutritionAIService.swift */,
 				C1806CABBAB30112A6606F19 /* WhoopService.swift */,
+				8060E74E153DA8038EA83CBA /* WhoopSyncService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -202,7 +214,11 @@
 				D83FB054333ADB621D13714F /* Objetivo.swift in Sources */,
 				26F50F783C2081415FE4FA01 /* ObjetivoView.swift in Sources */,
 				6A5332ABE389F41AA1FA62D7 /* RegistroComidaView.swift in Sources */,
+				1F3BB41ACC74448A328D8820 /* WhoopHistory.swift in Sources */,
+				C276BAA168AB7E5D267D0130 /* WhoopHistoryView.swift in Sources */,
 				18E44F7A3C0485C056CCDE66 /* WhoopService.swift in Sources */,
+				42E20860CCB084FF6B86C2FF /* WhoopSyncService.swift in Sources */,
+				AC457BBF86F09AB1A8C51921 /* WorkoutsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

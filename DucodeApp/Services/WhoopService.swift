@@ -316,17 +316,48 @@ class WhoopService: ObservableObject {
         isAuthenticated = accessToken != nil
     }
 
+    // MARK: - Logout
+
+    func logout() {
+        print("🔴 [Whoop] ========== LOGOUT ==========")
+        print("🔴 [Whoop] Eliminando tokens...")
+
+        accessToken = nil
+        refreshToken = nil
+        isAuthenticated = false
+
+        // Limpiar datos
+        currentUser = nil
+        todayRecovery = nil
+        todayCycle = nil
+        lastSleep = nil
+        recentWorkouts = []
+
+        print("🔴 [Whoop] Logout completado")
+        print("🔴 [Whoop] ============================")
+    }
+
     // MARK: - OAuth Flow
 
     func getAuthorizationURL() -> URL? {
+        let scopeString = scopes.joined(separator: " ")
+        print("🔵 [OAuth] ========== INICIANDO AUTORIZACION ==========")
+        print("🔵 [OAuth] Client ID: \(clientId.prefix(10))...")
+        print("🔵 [OAuth] Redirect URI: \(redirectUri)")
+        print("🔵 [OAuth] Scopes solicitados: \(scopeString)")
+
         var components = URLComponents(string: authURL)
         components?.queryItems = [
             URLQueryItem(name: "client_id", value: clientId),
             URLQueryItem(name: "redirect_uri", value: redirectUri),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
+            URLQueryItem(name: "scope", value: scopeString),
             URLQueryItem(name: "state", value: UUID().uuidString)
         ]
+
+        if let url = components?.url {
+            print("🔵 [OAuth] URL generada: \(url)")
+        }
         return components?.url
     }
 
@@ -396,16 +427,28 @@ class WhoopService: ObservableObject {
             }
 
             let tokenResponse = try JSONDecoder().decode(WhoopTokenResponse.self, from: data)
-            print("🟢 [Whoop] Token recibido correctamente!")
+
+            print("🟢 [Whoop] ========== TOKEN RESPONSE ==========")
+            print("🟢 [Whoop] Access Token: \(tokenResponse.accessToken.prefix(20))...")
+            print("🟢 [Whoop] Token Type: \(tokenResponse.tokenType)")
+            print("🟢 [Whoop] Expires In: \(tokenResponse.expiresIn) segundos (\(tokenResponse.expiresIn / 60) minutos)")
+            print("🟢 [Whoop] Scope: \(tokenResponse.scope ?? "N/A")")
+
+            if let refresh = tokenResponse.refreshToken {
+                print("🟢 [Whoop] Refresh Token: \(refresh.prefix(20))... ✅")
+                self.refreshToken = refresh
+            } else {
+                print("🔴 [Whoop] Refresh Token: NO RECIBIDO ❌")
+                print("🔴 [Whoop] Sin refresh token, el acceso expirara en 1 hora")
+                print("🔴 [Whoop] Verifica que el scope 'offline' este incluido")
+            }
+            print("🟢 [Whoop] ==========================================")
 
             self.accessToken = tokenResponse.accessToken
-            if let refresh = tokenResponse.refreshToken {
-                self.refreshToken = refresh
-            }
             self.isAuthenticated = true
             self.isLoading = false
 
-            print("🟢 [Whoop] Autenticación exitosa, cargando datos...")
+            print("🟢 [Whoop] Autenticacion exitosa, cargando datos...")
             await fetchAllData()
 
         } catch {
@@ -449,17 +492,6 @@ class WhoopService: ObservableObject {
         } catch {
             return false
         }
-    }
-
-    func logout() {
-        accessToken = nil
-        refreshToken = nil
-        isAuthenticated = false
-        currentUser = nil
-        todayRecovery = nil
-        todayCycle = nil
-        recentWorkouts = []
-        lastSleep = nil
     }
 
     // MARK: - API Calls

@@ -12,22 +12,29 @@ struct ContentView: View {
                     Text("Inicio")
                 }
 
-            RegistroComidaView()
+            WhoopHistoryView()
                 .tag(1)
                 .tabItem {
-                    Image(systemName: "fork.knife")
-                    Text("Registro")
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                    Text("Historial")
                 }
 
-            InventarioView()
+            WorkoutsView()
                 .tag(2)
                 .tabItem {
-                    Image(systemName: "carrot")
-                    Text("Alimentos")
+                    Image(systemName: "figure.run")
+                    Text("Workouts")
+                }
+
+            RegistroComidaView()
+                .tag(3)
+                .tabItem {
+                    Image(systemName: "fork.knife")
+                    Text("Comidas")
                 }
 
             ObjetivoView()
-                .tag(3)
+                .tag(4)
                 .tabItem {
                     Image(systemName: "target")
                     Text("Objetivo")
@@ -42,4 +49,5 @@ struct ContentView: View {
     ContentView()
         .environmentObject(WhoopService())
         .environmentObject(NutritionAIService())
+        .environmentObject(WhoopSyncService())
 }

@@ -1,0 +1,4 @@
+app_identifier("com.ducode.app")
+apple_id("ducode@outlook.com")
+team_id("9WJGR2VP8X")
+itc_team_id("129055091")  # opcional, fastlane lo detecta

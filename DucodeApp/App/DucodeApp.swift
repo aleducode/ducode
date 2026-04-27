@@ -7,6 +7,8 @@ struct DucodeApp: App {
     @StateObject private var whoopService = WhoopService()
     @StateObject private var nutritionAI = NutritionAIService()
     @StateObject private var syncService = WhoopSyncService()
+    @StateObject private var healthKit = HealthKitService()
+    @StateObject private var coach = CoachChatService()
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -19,7 +21,7 @@ struct DucodeApp: App {
 
         // Crear el container una sola vez
         do {
-            modelContainer = try ModelContainer(for: Alimento.self, Objetivo.self, DiaRegistro.self, WhoopDailySnapshot.self)
+            modelContainer = try ModelContainer(for: Alimento.self, Objetivo.self, DiaRegistro.self, WhoopDailySnapshot.self, UserPreferences.self, ChatMessage.self)
             print("🟢 [App] ModelContainer creado exitosamente")
         } catch {
             fatalError("Error creando ModelContainer: \(error)")
@@ -32,6 +34,8 @@ struct DucodeApp: App {
                 .environmentObject(whoopService)
                 .environmentObject(nutritionAI)
                 .environmentObject(syncService)
+                .environmentObject(healthKit)
+                .environmentObject(coach)
                 .onOpenURL { url in
                     print("🔵 [OAuth] URL recibida: \(url)")
                     print("🔵 [OAuth] Scheme: \(url.scheme ?? "nil")")
@@ -71,6 +75,11 @@ struct DucodeApp: App {
         // Sync si está autenticado
         if whoopService.isAuthenticated {
             await syncService.onAppLaunch()
+        }
+
+        // Refresh HealthKit si ya pidió autorización
+        if healthKit.hasRequestedAuthorization {
+            await healthKit.refreshAll()
         }
     }
 }

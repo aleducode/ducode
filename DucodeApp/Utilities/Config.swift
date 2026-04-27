@@ -30,17 +30,6 @@ enum AppConfig {
 
     static let whoopRedirectUri = "ducode://oauth/callback"
 
-    // MARK: - Claude API
-
-    static let claudeApiKey: String = {
-        guard let value = infoDictionary["CLAUDE_API_KEY"] as? String, !value.isEmpty, value != "$(CLAUDE_API_KEY)" else {
-            fatalError("CLAUDE_API_KEY no configurado en Secrets.xcconfig")
-        }
-        return value
-    }()
-
-    static let claudeModel = "claude-sonnet-4-20250514"
-
     // MARK: - Whoop URLs
 
     static let whoopAuthURL = "https://api.prod.whoop.com/oauth/oauth2/auth"

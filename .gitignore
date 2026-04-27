@@ -89,4 +89,62 @@ fastlane/test_output
 iOSInjectionProject/
 
 # End of https://www.toptal.com/developers/gitignore/api/swift
+
+### Secrets ###
 Secrets.xcconfig
+.env
+.env.local
+.env.*.local
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+
+### Fastlane ###
+fastlane/.keys/
+fastlane/.env
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+fastlane/README.md
+
+### macOS ###
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+envs/
+
+### Distribution / Archives ###
+*.xcarchive
+*.xcarchive/**
+ExportOptions.plist
+build_output/
+dist/
+*.app
+*.zip
+*.tar.gz
+
+### IDE / Editors ###
+.idea/
+.vscode/
+.cursor/
+*.swp
+*.swo
+*~
+
+### Node (por si) ###
+node_modules/
+
+### Claude Code ###
+.claude/
+
+### CocoaPods / SPM (futuro) ###
+Pods/
+Package.resolved
+.swiftpm/
+
+### Logs ###
+*.log
+codesign*

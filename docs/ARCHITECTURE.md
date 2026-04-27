@@ -20,8 +20,8 @@
 │  │  │  • OAuth 2.0            │  │  • Plan Generation              │  │  │
 │  │  │  • Fetch Recovery       │  │  • Prompt Construction          │  │  │
 │  │  │  • Fetch Strain/Sleep   │  │  • Response Parsing             │  │  │
-│  │  │  • Fetch Workouts       │  │  • Claude API                   │  │  │
-│  │  │  • API v2               │  │                                 │  │  │
+│  │  │  • Fetch Workouts       │  │  • Foundation Models (on-device)│  │  │
+│  │  │  • API v2               │  │  • @Generable structured output│  │  │
 │  │  └───────────┬─────────────┘  └────────────────┬────────────────┘  │  │
 │  └──────────────┼─────────────────────────────────┼──────────────────┘  │
 │                 │                                 │                      │
@@ -30,16 +30,16 @@
 │  │  ┌───────────▼───────────┐  ┌──────────────────▼───────────────┐  │  │
 │  │  │      AppConfig        │  │           SwiftData              │  │  │
 │  │  │  • Whoop Credentials  │  │  • Alimento                      │  │  │
-│  │  │  • Claude API Key     │  │  • Objetivo                      │  │  │
-│  │  │  • URLs               │  │  • DiaRegistro                   │  │  │
+│  │  │  • URLs Whoop         │  │  • Objetivo                      │  │  │
+│  │  │  • Scopes             │  │  • DiaRegistro / WhoopSnapshot   │  │  │
 │  │  └───────────────────────┘  └──────────────────────────────────┘  │  │
 │  └───────────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────┘
                     │                                 │
                     ▼                                 ▼
          ┌──────────────────┐              ┌──────────────────┐
-         │   Whoop API v2   │              │   Claude API     │
-         │  api.prod.whoop  │              │  api.anthropic   │
+         │   Whoop API v2   │              │ Foundation Models│
+         │  api.prod.whoop  │              │   (on-device)    │
          └──────────────────┘              └──────────────────┘
 ```
 
@@ -101,15 +101,16 @@ Responsabilidades:
 ```
 Responsabilidades:
 ├── Prompt Engineering
-│   ├── Construir contexto de Whoop
+│   ├── Construir contexto de Whoop (hoy + histórico semanal)
 │   ├── Incluir alimentos disponibles
 │   └── Formatear objetivo del usuario
-├── API Communication
-│   ├── Enviar request a Claude
-│   └── Parsear respuesta JSON
+├── Foundation Models (on-device)
+│   ├── Verificar SystemLanguageModel.availability
+│   ├── LanguageModelSession con instructions
+│   └── Generación tipada con @Generable structs
 └── Plan Generation
-    ├── Generar plan diario
-    └── Estructurar RecomendacionComida[]
+    ├── Generar PlanGenerado on-device
+    └── Mapear a RecomendacionComida[] para vistas
 ```
 
 ### 3. Configuration Layer
@@ -119,16 +120,14 @@ Responsabilidades:
 Responsabilidades:
 ├── Leer credenciales de Info.plist
 │   ├── whoopClientId
-│   ├── whoopClientSecret
-│   └── claudeApiKey
+│   └── whoopClientSecret
 ├── URLs constantes
 │   ├── whoopAuthURL
 │   ├── whoopTokenURL
 │   └── whoopAPIBaseURL (v2)
 └── Configuraciones
     ├── whoopScopes
-    ├── whoopRedirectUri
-    └── claudeModel
+    └── whoopRedirectUri
 ```
 
 **Flujo de configuracion:**
@@ -175,7 +174,6 @@ ContentView()
 ```swift
 // En cualquier servicio
 private let clientId = AppConfig.whoopClientId
-private let apiKey = AppConfig.claudeApiKey
 ```
 
 ## Flujo de Datos
@@ -196,11 +194,12 @@ private let apiKey = AppConfig.claudeApiKey
 
 ### Plan Generation Flow
 ```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│  Whoop +    │────►│ NutritionAI │────►│  Dashboard  │
-│  Objetivo + │     │  Service    │     │    View     │
-│  Alimentos  │     │  (Claude)   │     │             │
-└─────────────┘     └─────────────┘     └─────────────┘
+┌─────────────┐     ┌──────────────┐     ┌─────────────┐
+│  Whoop +    │────►│ NutritionAI  │────►│  Dashboard  │
+│  Objetivo + │     │  Service     │     │    View     │
+│  Alimentos  │     │ (Foundation  │     │             │
+│             │     │   Models)    │     │             │
+└─────────────┘     └──────────────┘     └─────────────┘
 ```
 
 ### User Input Flow
@@ -218,7 +217,7 @@ private let apiKey = AppConfig.claudeApiKey
 3. **Info.plist como puente**: Variables accesibles en runtime
 4. **HTTPS only**: Todas las comunicaciones cifradas
 5. **OAuth 2.0**: Flujo estandar para Whoop
-6. **API Key en header**: Claude requiere x-api-key
+6. **IA on-device**: Foundation Models procesa todo localmente, sin enviar datos a la nube
 
 ## Manejo de Errores
 
@@ -234,12 +233,9 @@ enum WhoopError: LocalizedError {
 ```
 
 ### NutritionAIService
-```swift
-enum NutritionAIError: LocalizedError {
-    case apiError
-    case noContent
-}
-```
+Errores reportados via `error: String?` y la propiedad `availability`:
+- Modelo no disponible (dispositivo no compatible, AI no activa, modelo descargándose)
+- Error en la sesión de generación (capturado de `LanguageModelSession.respond`)
 
 ## Logging
 
@@ -259,12 +255,12 @@ Si se quisiera escalar a multiples usuarios:
 Actual (Personal):
 [iOS App] ──────► [Whoop API v2]
     │
-    └──────────► [Claude API]
+    └──────────► [Foundation Models (on-device)]
 
 Futuro (Multi-usuario):
 [iOS App] ──────► [Backend propio] ──────► [Whoop API]
                         │
-                        └──────────────► [Claude API]
+                        └──────────────► [Foundation Models on-device]
                         │
                         └──────────────► [PostgreSQL]
 ```

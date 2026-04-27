@@ -1,0 +1,90 @@
+default_platform(:ios)
+
+platform :ios do
+  before_all do
+    # Regenerar proyecto Xcode con XcodeGen
+    sh("cd .. && xcodegen generate")
+  end
+
+  desc "Subir un nuevo build a TestFlight (auto-bump del build number)"
+  lane :beta do |options|
+    api_key = app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"] || "AG95PDMY96",
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_filepath: File.expand_path("../envs/AuthKey_AG95PDMY96.p8", __dir__),
+      duration: 1200,
+      in_house: false
+    )
+
+    # Auto-bump al siguiente número, basado en lo que ya hay en TestFlight
+    latest = latest_testflight_build_number(
+      app_identifier: "com.ducode.app",
+      api_key: api_key,
+      version: get_version_number(xcodeproj: "DucodeApp.xcodeproj", target: "DucodeApp")
+    ) rescue 0
+    next_build = latest.to_i + 1
+
+    increment_build_number(
+      build_number: next_build,
+      xcodeproj: "DucodeApp.xcodeproj"
+    )
+
+    UI.success "🔢 Build number: #{next_build}"
+
+    # Build con gym (wrapper de xcodebuild)
+    build_app(
+      project: "DucodeApp.xcodeproj",
+      scheme: "DucodeApp",
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: "./build_output",
+      output_name: "DucodeApp.ipa",
+      clean: true,
+      include_bitcode: false,
+      include_symbols: true,
+      export_options: {
+        signingStyle: "automatic",
+        teamID: "9WJGR2VP8X",
+        uploadSymbols: true
+      }
+    )
+
+    # Subir a TestFlight con pilot
+    upload_to_testflight(
+      api_key: api_key,
+      app_identifier: "com.ducode.app",
+      ipa: "./build_output/DucodeApp.ipa",
+      skip_waiting_for_build_processing: true,
+      skip_submission: true,
+      changelog: options[:changelog] || "Build automático #{next_build} - #{Time.now.strftime('%Y-%m-%d %H:%M')}"
+    )
+
+    UI.success "🚀 Build #{next_build} subido a TestFlight"
+  end
+
+  desc "Solo build local (sin subir)"
+  lane :build do
+    build_app(
+      project: "DucodeApp.xcodeproj",
+      scheme: "DucodeApp",
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: "./build_output",
+      output_name: "DucodeApp.ipa"
+    )
+  end
+
+  desc "Mostrar el último build number en TestFlight"
+  lane :latest do
+    api_key = app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"] || "AG95PDMY96",
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_filepath: File.expand_path("../envs/AuthKey_AG95PDMY96.p8", __dir__)
+    )
+    latest = latest_testflight_build_number(
+      app_identifier: "com.ducode.app",
+      api_key: api_key
+    )
+    UI.message "Último build en TestFlight: #{latest}"
+  end
+end

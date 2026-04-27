@@ -32,7 +32,7 @@ Your data is used exclusively to:
 
 - **Local Storage**: All your data is stored locally on your device using iOS SwiftData
 - **No Cloud Storage**: We do not upload or store your personal data on external servers
-- **API Calls**: Data is sent to Claude AI (Anthropic) only for meal plan generation, processed in real-time, and not retained
+- **AI Processing**: Meal plan generation runs entirely on-device via Apple Intelligence (Foundation Models). No data leaves your device for AI processing.
 
 ## Data Sharing
 
@@ -42,9 +42,10 @@ We do **NOT**:
 - Store your health data on external servers
 - Track your location or browsing habits
 
-The only external services that receive your data are:
+The only external service that receives your data is:
 - **Whoop API**: To fetch your fitness metrics (with your explicit authorization)
-- **Claude AI**: To generate meal recommendations (data is not stored)
+
+Meal plan generation is processed locally on your device using Apple Intelligence — no data is sent to any AI provider.
 
 ## Your Rights
 

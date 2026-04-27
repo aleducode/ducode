@@ -1,6 +1,7 @@
 import Foundation
+import FoundationModels
 
-// MARK: - Data Models
+// MARK: - Display Models (consumidos por las vistas)
 
 struct Ingrediente: Identifiable {
     let id = UUID()
@@ -20,7 +21,6 @@ struct RecomendacionComida: Identifiable {
     let carbohidratos: Int
     let grasa: Int
 
-    // Para compatibilidad con vistas existentes
     var alimentos: [String] {
         ingredientes.map { "\($0.nombre) (\($0.cantidad))" }
     }
@@ -35,57 +35,168 @@ struct PlanDiario {
     let consejos: [String]
 }
 
-// MARK: - Claude API Models
+// MARK: - Generable Models (estructura garantizada por Foundation Models)
 
-private struct ClaudeRequest: Codable {
-    let model: String
-    let maxTokens: Int
-    let messages: [ClaudeMessage]
+@Generable
+private struct PlanGenerado {
+    @Guide(description: "Análisis personalizado en 1-2 frases del estado del usuario y por qué este plan")
+    let resumen: String
 
-    enum CodingKeys: String, CodingKey {
-        case model
-        case maxTokens = "max_tokens"
-        case messages
-    }
+    @Guide(description: "Calorías totales del día ajustadas según objetivo y estado físico")
+    let caloriasTotales: Int
+
+    @Guide(description: "Proteína total del día en gramos")
+    let proteinaTotal: Int
+
+    @Guide(description: "Comidas del día en orden cronológico: desayuno, almuerzo, snack, cena")
+    let comidas: [ComidaGenerada]
+
+    @Guide(description: "2 a 3 consejos cortos de hidratación, recuperación o nutrición")
+    let consejos: [String]
 }
 
-private struct ClaudeMessage: Codable {
-    let role: String
-    let content: String
+@Generable
+private struct ComidaGenerada {
+    @Guide(description: "Tipo de comida, uno de: Desayuno, Almuerzo, Snack, Cena")
+    let tipo: String
+
+    @Guide(description: "Nombre del plato según el estilo de cocina del usuario indicado en las instrucciones")
+    let nombrePlato: String
+
+    @Guide(description: "Descripción breve del plato en 1 frase")
+    let descripcion: String
+
+    @Guide(description: "Ingredientes con cantidades concretas")
+    let ingredientes: [IngredienteGenerado]
+
+    @Guide(description: "Calorías totales de la comida")
+    let calorias: Int
+
+    @Guide(description: "Proteína de la comida en gramos")
+    let proteina: Int
+
+    @Guide(description: "Carbohidratos de la comida en gramos")
+    let carbohidratos: Int
+
+    @Guide(description: "Grasa de la comida en gramos")
+    let grasa: Int
 }
 
-private struct ClaudeResponse: Codable {
-    let content: [ContentBlock]
+@Generable
+private struct IngredienteGenerado {
+    let nombre: String
 
-    struct ContentBlock: Codable {
-        let text: String?
-    }
+    @Guide(description: "Cantidad con unidad concreta: '100g', '2 unidades', '1 taza', '50ml'")
+    let cantidad: String
+
+    @Guide(description: "Calorías aproximadas del ingrediente")
+    let calorias: Int
 }
 
-// MARK: - Nutrition AI Service (Claude)
+// MARK: - Service
 
 @MainActor
 class NutritionAIService: ObservableObject {
-    // Configuration from AppConfig
-    private let apiKey = AppConfig.claudeApiKey
-    private let apiURL = "https://api.anthropic.com/v1/messages"
-    private let model = AppConfig.claudeModel
-
     @Published var isLoading = false
     @Published var error: String?
     @Published var currentPlan: PlanDiario?
+    @Published var availability: SystemLanguageModel.Availability
+    @Published var regeneratingMealIndex: Int?
+
+    init() {
+        self.availability = SystemLanguageModel.default.availability
+    }
+
+    private func buildInstructions(preferences: UserPreferences?) -> String {
+        let cuisines = preferences?.cuisines.filter { $0 != .sinPreferencia } ?? []
+        let dietary = preferences?.dietary ?? []
+        let allergies = preferences?.allergies.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let dislikes = preferences?.dislikes.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        let cuisineLine: String
+        if cuisines.isEmpty {
+            cuisineLine = "Genera platos de comida casera saludable internacional, variada en estilos."
+        } else if cuisines.count == 1 {
+            cuisineLine = "Especializado en \(cuisines[0].promptHint)."
+        } else {
+            let hints = cuisines.map { $0.promptHint }.joined(separator: "; o ")
+            cuisineLine = "Combina y rota entre estos estilos: \(hints)."
+        }
+
+        var dietarySection = ""
+        if !dietary.isEmpty {
+            let rules = dietary.map { "  • \($0.rawValue): \($0.promptRule)" }.joined(separator: "\n")
+            dietarySection = "\n\nRESTRICCIONES DIETÉTICAS (obligatorias):\n\(rules)"
+        }
+
+        var avoidSection = ""
+        if !allergies.isEmpty {
+            avoidSection += "\n\nALERGIAS (NUNCA incluir): \(allergies)"
+        }
+        if !dislikes.isEmpty {
+            avoidSection += "\n\nNO LE GUSTA (evitar): \(dislikes)"
+        }
+
+        let extraNotes = (preferences?.extraNotes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var notesSection = ""
+        if !extraNotes.isEmpty {
+            notesSection = "\n\nNOTAS DEL USUARIO (instrucciones adicionales personales que debes respetar):\n\(extraNotes)"
+        }
+
+        return """
+        Eres un nutricionista experto que genera planes de alimentación diarios personalizados.
+        \(cuisineLine)
+
+        Considera el objetivo del usuario, su estado físico (datos de Whoop) y los alimentos disponibles en su inventario.
+
+        Reglas generales:
+        - Usa los alimentos del inventario cuando el usuario los provee.
+        - Ajusta calorías y macros al objetivo y al estado físico:
+          Recovery <33% (rojo): día ligero, más proteína, menos carbos.
+          Recovery 33-66% (amarillo): balance normal.
+          Recovery >66% (verde): puede aumentar carbos e intensidad.
+        - Si hay deuda de sueño, incluye alimentos que ayuden al descanso (banano, almendras, avena).
+        - Si hay workout planeado, sube carbohidratos pre y post entreno.
+        - Estructura siempre 4 comidas en este orden: Desayuno, Almuerzo, Snack, Cena.
+        - Cantidades de ingredientes siempre en gramos o unidades concretas (ej: "100g", "2 unidades").
+        - Las macros de cada comida deben sumar coherentemente sus calorías (4 kcal/g proteína, 4 kcal/g carbo, 9 kcal/g grasa).\(dietarySection)\(avoidSection)\(notesSection)
+        """
+    }
+
+    func refreshAvailability() {
+        availability = SystemLanguageModel.default.availability
+    }
+
+    var isAvailable: Bool {
+        availability == .available
+    }
+
+    var availabilityMessage: String {
+        mensajeAvailability(availability)
+    }
 
     func generarPlanDiario(
         objetivo: Objetivo,
         alimentosDisponibles: [Alimento],
+        preferences: UserPreferences?,
         recoveryScore: Double?,
         strainScore: Double?,
         sleepHours: Double?,
         workoutPrevisto: String?,
-        weeklyAnalytics: WhoopWeeklyAnalytics? = nil
+        weeklyAnalytics: WhoopWeeklyAnalytics? = nil,
+        healthSummary: HealthSummary? = nil
     ) async {
+        availability = SystemLanguageModel.default.availability
+
+        guard availability == .available else {
+            error = mensajeAvailability(availability)
+            print("🔴 [NutritionAI] Modelo no disponible: \(availability)")
+            return
+        }
+
         isLoading = true
         error = nil
+        defer { isLoading = false }
 
         let prompt = construirPrompt(
             objetivo: objetivo,
@@ -94,18 +205,23 @@ class NutritionAIService: ObservableObject {
             strain: strainScore,
             sleep: sleepHours,
             workout: workoutPrevisto,
-            weeklyAnalytics: weeklyAnalytics
+            weeklyAnalytics: weeklyAnalytics,
+            healthSummary: healthSummary
         )
 
-        print("🤖 [NutritionAI] Generando plan con \(weeklyAnalytics?.daysWithData ?? 0) días de histórico")
+        print("🤖 [NutritionAI] Generando plan on-device con \(weeklyAnalytics?.daysWithData ?? 0) días de histórico")
 
         do {
-            let response = try await sendMessage(prompt: prompt)
-            currentPlan = parseResponse(response, fecha: Date())
-            isLoading = false
+            let session = LanguageModelSession(instructions: buildInstructions(preferences: preferences))
+            let response = try await session.respond(
+                to: prompt,
+                generating: PlanGenerado.self
+            )
+            currentPlan = mapToDisplay(response.content, fecha: Date())
+            print("🟢 [NutritionAI] Plan generado: \(response.content.comidas.count) comidas")
         } catch {
             self.error = error.localizedDescription
-            isLoading = false
+            print("🔴 [NutritionAI] Error generando plan: \(error)")
         }
     }
 
@@ -116,221 +232,201 @@ class NutritionAIService: ObservableObject {
         strain: Double?,
         sleep: Double?,
         workout: String?,
-        weeklyAnalytics: WhoopWeeklyAnalytics?
+        weeklyAnalytics: WhoopWeeklyAnalytics?,
+        healthSummary: HealthSummary? = nil
     ) -> String {
         let alimentosTexto = alimentos
             .filter { $0.activo && $0.cantidadDisponible > 0 }
-            .map { "\($0.nombre): \(Int($0.calorias))kcal, P:\(Int($0.proteina))g, C:\(Int($0.carbohidratos))g, G:\(Int($0.grasa))g" }
+            .prefix(20)
+            .map { "- \($0.nombre): \(Int($0.calorias))kcal P\(Int($0.proteina))g C\(Int($0.carbohidratos))g G\(Int($0.grasa))g" }
             .joined(separator: "\n")
 
-        // Contexto del día actual
-        var contextoHoy = ""
-        if let r = recovery {
-            contextoHoy += "Recovery HOY: \(Int(r))%\n"
-        }
-        if let s = strain {
-            contextoHoy += "Strain actual: \(String(format: "%.1f", s))\n"
-        }
-        if let sl = sleep {
-            contextoHoy += "Sueño anoche: \(String(format: "%.1f", sl))h\n"
-        }
-        if let w = workout {
-            contextoHoy += "Entreno planeado: \(w)\n"
-        }
+        var contextoHoy: [String] = []
+        if let r = recovery { contextoHoy.append("Recovery \(Int(r))%") }
+        if let s = strain { contextoHoy.append("Strain \(String(format: "%.1f", s))") }
+        if let sl = sleep { contextoHoy.append("Sueño \(String(format: "%.1f", sl))h") }
+        if let w = workout { contextoHoy.append("Workout: \(w)") }
+        let contextoTexto = contextoHoy.isEmpty ? "Sin datos de Whoop hoy" : contextoHoy.joined(separator: ", ")
 
-        // Histórico semanal
-        let historicoSection: String
+        let historicoTexto: String
         if let analytics = weeklyAnalytics, analytics.daysWithData > 0 {
-            historicoSection = analytics.generatePromptContext()
+            historicoTexto = analytics.generatePromptContext()
         } else {
-            historicoSection = "Sin histórico disponible (primera vez o datos insuficientes)"
+            historicoTexto = "Sin histórico"
         }
 
         let alimentosSection = alimentosTexto.isEmpty
-            ? "No hay alimentos registrados. Genera el plan con comida colombiana casera."
-            : "Alimentos disponibles (priorizar estos):\n\(alimentosTexto)"
+            ? "Sin inventario registrado. Usa ingredientes comunes y accesibles según el estilo de cocina."
+            : "Alimentos disponibles (priorizar):\n\(alimentosTexto)"
+
+        let healthSection: String
+        if let s = healthSummary, s.hasAnyData {
+            healthSection = "\n\(s.generatePromptContext())\n"
+        } else {
+            healthSection = ""
+        }
 
         return """
-        Eres un nutricionista experto en COMIDA COLOMBIANA, con preferencia por platos caseros y tradicionales.
-        Genera un plan de alimentación detallado y personalizado para hoy.
+        OBJETIVO: \(objetivo.tipo.rawValue), \(Int(objetivo.pesoActual))kg → \(Int(objetivo.pesoMeta))kg
+        Meta calórica diaria: \(Int(objetivo.caloriasObjetivo)) kcal
+        Meta proteína diaria: \(Int(objetivo.proteinaObjetivo))g
 
-        OBJETIVO DEL USUARIO:
-        - Meta: \(objetivo.tipo.rawValue)
-        - Peso actual: \(objetivo.pesoActual)kg → Meta: \(objetivo.pesoMeta)kg
-        - Calorías objetivo: \(Int(objetivo.caloriasObjetivo)) kcal/día
-        - Proteína objetivo: \(Int(objetivo.proteinaObjetivo))g/día
+        ESTADO HOY: \(contextoTexto)
 
-        ESTADO FÍSICO HOY (Whoop):
-        \(contextoHoy.isEmpty ? "Sin datos de hoy" : contextoHoy)
-
-        \(historicoSection)
-
+        HISTÓRICO SEMANAL: \(historicoTexto)
+        \(healthSection)
         \(alimentosSection)
 
-        REGLAS DE PERSONALIZACIÓN:
-        1. USA el histórico para ajustar calorías:
-           - Si promedio de kcal quemadas es alto → aumentar calorías
-           - Si recovery está bajando → priorizar descanso y proteína
-           - Si hay deuda de sueño → incluir alimentos que ayuden al sueño
-        2. Incluye el NOMBRE del plato colombiano (ej: "Bandeja Paisa", "Sancocho", "Ajiaco")
-        3. Lista TODOS los ingredientes con cantidades en gramos
-        4. Ajusta según recovery HOY:
-           - Recovery < 33% (rojo): día ligero, más proteína, menos carbos
-           - Recovery 33-66% (amarillo): balance normal
-           - Recovery > 66% (verde): puede aumentar intensidad y carbos
-        5. Si hay workout planeado: aumentar carbohidratos pre/post entreno
-        6. Estructura: Desayuno, Almuerzo, Snacks (1-2), Cena
-
-        PLATOS COLOMBIANOS SUGERIDOS (varía según macros necesarios):
-        - Proteína alta: Bandeja paisa (sin chicharrón), Carne asada, Pollo sudado
-        - Carbos moderados: Arroz con pollo, Sancocho, Ajiaco
-        - Ligeros: Ceviche, Ensalada con aguacate, Frutas tropicales
-        - Tradicionales: Arepa con huevo, Empanadas, Patacones
-
-        Responde SOLO con este JSON (sin texto adicional):
-        {
-          "resumen": "Análisis personalizado basado en tu estado y tendencias de la semana",
-          "calorias_ajustadas": 2200,
-          "proteina_total": 160,
-          "comidas": [
-            {
-              "tipo": "Desayuno",
-              "nombre_plato": "Arepa con Huevo y Aguacate",
-              "descripcion": "Energía para empezar el día",
-              "ingredientes": [
-                {"nombre": "Arepa de maíz", "cantidad": "1 unidad (80g)", "calorias": 160},
-                {"nombre": "Huevo entero", "cantidad": "2 unidades", "calorias": 140},
-                {"nombre": "Aguacate", "cantidad": "50g", "calorias": 80},
-                {"nombre": "Queso campesino", "cantidad": "30g", "calorias": 90}
-              ],
-              "calorias": 470,
-              "proteina": 22,
-              "carbohidratos": 35,
-              "grasa": 28
-            }
-          ],
-          "consejos": [
-            "Consejo basado en tu recovery y tendencia semanal",
-            "Tip de hidratación o recuperación"
-          ]
-        }
+        Genera el plan del día completo siguiendo las reglas de tus instrucciones.
         """
     }
 
-    private func sendMessage(prompt: String) async throws -> String {
-        var request = URLRequest(url: URL(string: apiURL)!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+    // MARK: - Regenerate single meal
 
-        let body = ClaudeRequest(
-            model: model,
-            maxTokens: 2000,
-            messages: [ClaudeMessage(role: "user", content: prompt)]
-        )
-
-        request.httpBody = try JSONEncoder().encode(body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse,
-              httpResponse.statusCode == 200 else {
-            throw NutritionAIError.apiError
+    func regenerarComida(
+        at indice: Int,
+        objetivo: Objetivo,
+        alimentosDisponibles: [Alimento],
+        preferences: UserPreferences?,
+        recoveryScore: Double?,
+        strainScore: Double?,
+        sleepHours: Double?,
+        healthSummary: HealthSummary? = nil
+    ) async {
+        availability = SystemLanguageModel.default.availability
+        guard availability == .available else {
+            error = mensajeAvailability(availability)
+            return
         }
+        guard let plan = currentPlan, indice >= 0, indice < plan.comidas.count else { return }
 
-        let claudeResponse = try JSONDecoder().decode(ClaudeResponse.self, from: data)
+        let comidaActual = plan.comidas[indice]
+        regeneratingMealIndex = indice
+        error = nil
+        defer { regeneratingMealIndex = nil }
 
-        guard let text = claudeResponse.content.first?.text else {
-            throw NutritionAIError.noContent
-        }
+        let otrosPlatos = plan.comidas.enumerated()
+            .filter { $0.offset != indice }
+            .map { $0.element.nombrePlato }
+            .joined(separator: ", ")
 
-        return text
-    }
+        let alimentosTexto = alimentosDisponibles
+            .filter { $0.activo && $0.cantidadDisponible > 0 }
+            .prefix(15)
+            .map { "- \($0.nombre): \(Int($0.calorias))kcal P\(Int($0.proteina))g C\(Int($0.carbohidratos))g G\(Int($0.grasa))g" }
+            .joined(separator: "\n")
 
-    private func parseResponse(_ jsonString: String, fecha: Date) -> PlanDiario? {
-        let cleanJson = jsonString
-            .replacingOccurrences(of: "```json", with: "")
-            .replacingOccurrences(of: "```", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var contextoLine = ""
+        if let r = recoveryScore, r > 0 { contextoLine += "Recovery \(Int(r))%, " }
+        if let s = strainScore, s > 0 { contextoLine += "Strain \(String(format: "%.1f", s)), " }
+        if let sl = sleepHours, sl > 0 { contextoLine += "Sueño \(String(format: "%.1f", sl))h" }
+        contextoLine = contextoLine.trimmingCharacters(in: CharacterSet(charactersIn: ", "))
 
-        guard let jsonStart = cleanJson.firstIndex(of: "{"),
-              let jsonEnd = cleanJson.lastIndex(of: "}") else {
-            print("🔴 [NutritionAI] No se encontró JSON válido")
-            return nil
-        }
+        let healthLine = healthSummary?.hasAnyData == true ? "\n\(healthSummary!.generatePromptContext())" : ""
 
-        let jsonOnly = String(cleanJson[jsonStart...jsonEnd])
-        guard let data = jsonOnly.data(using: .utf8) else { return nil }
+        let prompt = """
+        El usuario quiere REEMPLAZAR UNA comida específica de su plan diario porque no le gustó o quiere cambiar.
+
+        COMIDA A REEMPLAZAR:
+        - Tipo: \(comidaActual.tipo)
+        - Plato actual (que NO le gustó, NO repetir): \(comidaActual.nombrePlato)
+
+        REQUISITOS DEL NUEVO PLATO:
+        - Tipo: \(comidaActual.tipo) (mismo tipo de comida)
+        - Aproximadamente \(comidaActual.calorias) kcal (±15%)
+        - Aproximadamente \(comidaActual.proteina)g proteína (±20%)
+        - Distinto al plato anterior y a los otros del día
+
+        OTROS PLATOS DEL DÍA (NO repitas estos): \(otrosPlatos)
+
+        CONTEXTO DEL USUARIO:
+        - Objetivo: \(objetivo.tipo.rawValue), meta diaria \(Int(objetivo.caloriasObjetivo))kcal / \(Int(objetivo.proteinaObjetivo))g proteína
+        \(contextoLine.isEmpty ? "" : "- Estado hoy: \(contextoLine)")\(healthLine)
+
+        \(alimentosTexto.isEmpty ? "" : "ALIMENTOS DISPONIBLES (priorizar):\n\(alimentosTexto)\n")
+        Genera UNA sola comida nueva, completa con ingredientes, macros y descripción.
+        """
 
         do {
-            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-
-            let resumen = json?["resumen"] as? String ?? ""
-            let calorias = json?["calorias_ajustadas"] as? Int ?? 0
-            let proteina = json?["proteina_total"] as? Int ?? 0
-            let consejos = json?["consejos"] as? [String] ?? []
-
-            var comidas: [RecomendacionComida] = []
-
-            if let comidasJson = json?["comidas"] as? [[String: Any]] {
-                for comidaJson in comidasJson {
-                    // Parsear ingredientes
-                    var ingredientes: [Ingrediente] = []
-                    if let ingredientesJson = comidaJson["ingredientes"] as? [[String: Any]] {
-                        for ingJson in ingredientesJson {
-                            let ingrediente = Ingrediente(
-                                nombre: ingJson["nombre"] as? String ?? "",
-                                cantidad: ingJson["cantidad"] as? String ?? "",
-                                calorias: ingJson["calorias"] as? Int ?? 0
-                            )
-                            ingredientes.append(ingrediente)
-                        }
-                    }
-
-                    // Fallback: si no hay ingredientes nuevos, usar alimentos legacy
-                    if ingredientes.isEmpty, let alimentosLegacy = comidaJson["alimentos"] as? [String] {
-                        ingredientes = alimentosLegacy.map { Ingrediente(nombre: $0, cantidad: "", calorias: 0) }
-                    }
-
-                    let comida = RecomendacionComida(
-                        tipo: comidaJson["tipo"] as? String ?? "",
-                        nombrePlato: comidaJson["nombre_plato"] as? String ?? comidaJson["descripcion"] as? String ?? "",
-                        descripcion: comidaJson["descripcion"] as? String ?? "",
-                        ingredientes: ingredientes,
-                        calorias: comidaJson["calorias"] as? Int ?? 0,
-                        proteina: comidaJson["proteina"] as? Int ?? 0,
-                        carbohidratos: comidaJson["carbohidratos"] as? Int ?? 0,
-                        grasa: comidaJson["grasa"] as? Int ?? 0
-                    )
-                    comidas.append(comida)
-                }
-            }
-
-            print("🟢 [NutritionAI] Plan parseado: \(comidas.count) comidas")
-            return PlanDiario(
-                fecha: fecha,
-                resumenEstado: resumen,
-                caloriasTotales: calorias,
-                proteinaTotales: proteina,
-                comidas: comidas,
-                consejos: consejos
-            )
+            let session = LanguageModelSession(instructions: buildInstructions(preferences: preferences))
+            let response = try await session.respond(to: prompt, generating: ComidaGenerada.self)
+            let nueva = mapComida(response.content)
+            replaceMeal(at: indice, with: nueva)
+            print("🟢 [NutritionAI] Comida regenerada en pos \(indice): \(nueva.nombrePlato)")
         } catch {
-            print("🔴 [NutritionAI] Error parseando JSON: \(error)")
-            return nil
+            self.error = error.localizedDescription
+            print("🔴 [NutritionAI] Error regenerando comida: \(error)")
         }
     }
-}
 
-enum NutritionAIError: LocalizedError {
-    case apiError
-    case noContent
+    private func mapComida(_ c: ComidaGenerada) -> RecomendacionComida {
+        RecomendacionComida(
+            tipo: c.tipo,
+            nombrePlato: c.nombrePlato,
+            descripcion: c.descripcion,
+            ingredientes: c.ingredientes.map {
+                Ingrediente(nombre: $0.nombre, cantidad: $0.cantidad, calorias: $0.calorias)
+            },
+            calorias: c.calorias,
+            proteina: c.proteina,
+            carbohidratos: c.carbohidratos,
+            grasa: c.grasa
+        )
+    }
 
-    var errorDescription: String? {
-        switch self {
-        case .apiError: return "Error de API"
-        case .noContent: return "Sin contenido"
+    private func replaceMeal(at indice: Int, with nueva: RecomendacionComida) {
+        guard let plan = currentPlan, indice < plan.comidas.count else { return }
+        var comidas = plan.comidas
+        comidas[indice] = nueva
+        let totalKcal = comidas.reduce(0) { $0 + $1.calorias }
+        let totalProtein = comidas.reduce(0) { $0 + $1.proteina }
+        currentPlan = PlanDiario(
+            fecha: plan.fecha,
+            resumenEstado: plan.resumenEstado,
+            caloriasTotales: totalKcal,
+            proteinaTotales: totalProtein,
+            comidas: comidas,
+            consejos: plan.consejos
+        )
+    }
+
+    private func mapToDisplay(_ generado: PlanGenerado, fecha: Date) -> PlanDiario {
+        let comidas = generado.comidas.map { c in
+            RecomendacionComida(
+                tipo: c.tipo,
+                nombrePlato: c.nombrePlato,
+                descripcion: c.descripcion,
+                ingredientes: c.ingredientes.map {
+                    Ingrediente(nombre: $0.nombre, cantidad: $0.cantidad, calorias: $0.calorias)
+                },
+                calorias: c.calorias,
+                proteina: c.proteina,
+                carbohidratos: c.carbohidratos,
+                grasa: c.grasa
+            )
+        }
+        return PlanDiario(
+            fecha: fecha,
+            resumenEstado: generado.resumen,
+            caloriasTotales: generado.caloriasTotales,
+            proteinaTotales: generado.proteinaTotal,
+            comidas: comidas,
+            consejos: generado.consejos
+        )
+    }
+
+    private func mensajeAvailability(_ availability: SystemLanguageModel.Availability) -> String {
+        switch availability {
+        case .available:
+            return ""
+        case .unavailable(.deviceNotEligible):
+            return "Tu dispositivo no soporta Apple Intelligence. Se requiere iPhone 15 Pro o superior."
+        case .unavailable(.appleIntelligenceNotEnabled):
+            return "Activa Apple Intelligence en Ajustes → Apple Intelligence y Siri."
+        case .unavailable(.modelNotReady):
+            return "El modelo se está descargando. Intenta de nuevo en unos minutos."
+        case .unavailable:
+            return "Apple Intelligence no está disponible en este momento."
         }
     }
 }

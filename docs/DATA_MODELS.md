@@ -223,9 +223,9 @@ struct WhoopSleep {
 }
 ```
 
-## Modelo de IA (Claude Response)
+## Modelo de IA (Foundation Models @Generable)
 
-Estructura del plan generado por Claude:
+Estructura del plan generado on-device por Apple Intelligence (`PlanGenerado` → `PlanDiario`):
 
 ```swift
 struct PlanDiario {
@@ -261,7 +261,7 @@ Usuario
                               │
                               ├── datos de ──► Whoop (importados)
                               │
-                              ├── plan de ──► Claude (generado)
+                              ├── plan de ──► Foundation Models (on-device)
                               │
                               └── contiene ──► ComidaRegistro[] (manual)
 ```

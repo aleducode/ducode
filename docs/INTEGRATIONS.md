@@ -229,32 +229,47 @@ if httpResponse.statusCode == 401 {
 
 ---
 
-## 2. Claude API (Anthropic)
+## 2. Foundation Models (Apple Intelligence)
 
 ### Descripcion
-Claude es un LLM de Anthropic usado para generar planes de comida personalizados basados en el contexto del usuario y datos de Whoop.
+Apple Intelligence ejecuta un modelo de lenguaje **on-device** vía el framework `FoundationModels` (iOS 26+). DucodeApp lo usa para generar planes de comida personalizados basados en el contexto del usuario y datos de Whoop.
 
 ### Autenticacion
-API Key simple en header `x-api-key`.
+**Ninguna**. El modelo corre 100% en el dispositivo. No hay API key, ni costo, ni envío de datos a la nube.
 
-### Endpoint
+### Disponibilidad
 
+```swift
+import FoundationModels
+
+let availability = SystemLanguageModel.default.availability
+// .available
+// .unavailable(.deviceNotEligible)         → no soporta Apple Intelligence
+// .unavailable(.appleIntelligenceNotEnabled) → usuario no la activó
+// .unavailable(.modelNotReady)             → descargándose
 ```
-POST https://api.anthropic.com/v1/messages
 
-Headers:
-  Content-Type: application/json
-  x-api-key: YOUR_API_KEY
-  anthropic-version: 2023-06-01
+### Generación con structured output
 
-Body:
-{
-  "model": "claude-sonnet-4-20250514",
-  "max_tokens": 2000,
-  "messages": [
-    {"role": "user", "content": "...prompt..."}
-  ]
+Se usa `@Generable` para garantizar que el modelo devuelva JSON tipado, sin parseo frágil:
+
+```swift
+@Generable
+private struct PlanGenerado {
+    @Guide(description: "Análisis breve del estado y razón del plan")
+    let resumen: String
+    let caloriasTotales: Int
+    let proteinaTotal: Int
+    let comidas: [ComidaGenerada]
+    let consejos: [String]
 }
+
+let session = LanguageModelSession(instructions: instructions)
+let response = try await session.respond(
+    to: prompt,
+    generating: PlanGenerado.self
+)
+let plan = response.content  // Ya tipado y validado
 ```
 
 ### Estructura del Prompt
@@ -269,54 +284,28 @@ El prompt se construye dinamicamente con:
 
 2. ESTADO ACTUAL (Whoop)
    - Recovery score
-   - Strain de ayer
+   - Strain
    - Horas de sueno
    - Entrenamiento previsto
 
-3. ALIMENTOS DISPONIBLES
+3. HISTORICO SEMANAL (Whoop, 7 días)
+
+4. ALIMENTOS DISPONIBLES
    Lista de alimentos con macros
-
-4. INSTRUCCIONES
-   - Ajustar por recovery
-   - Usar solo alimentos listados
-   - Distribuir proteina
-
-5. FORMATO DE RESPUESTA
-   JSON estructurado
 ```
 
-### Respuesta Esperada
+Las reglas (rol del nutricionista, ajuste por recovery, formato de comidas) van en `instructions` de la sesión.
 
-```json
-{
-  "resumen": "Con 49% recovery, dia de recuperacion moderada...",
-  "calorias_ajustadas": 2200,
-  "proteina_total": 160,
-  "comidas": [
-    {
-      "tipo": "Desayuno",
-      "descripcion": "Desayuno balanceado",
-      "alimentos": ["Avena - 80g", "Huevos - 2 unidades"],
-      "calorias": 450,
-      "proteina": 25,
-      "carbohidratos": 50,
-      "grasa": 15
-    }
-  ],
-  "consejos": [
-    "Hidratarse bien",
-    "Priorizar descanso hoy"
-  ]
-}
-```
+### Requisitos del dispositivo
 
-### Consideraciones de Costo
+- iPhone 15 Pro / Pro Max o iPhone 16+ (con chip que soporte Apple Intelligence)
+- iOS 26+
+- Apple Intelligence activada en Ajustes
+- Modelo on-device descargado (~3GB la primera vez)
 
-| Modelo | Input | Output | Estimado/dia |
-|--------|-------|--------|--------------|
-| claude-sonnet-4-20250514 | $3/1M tokens | $15/1M tokens | ~$0.02-0.05 |
+### Costo
 
-Para uso personal: ~$1-5 USD/mes
+**Cero**. Es local, no hay tokens facturados.
 
 ---
 
@@ -369,14 +358,14 @@ Para uso personal: ~$1-5 USD/mes
            ┌─────────────────┼─────────────────┐
            │                 │                 │
            ▼                 ▼                 ▼
-    ┌─────────────┐   ┌─────────────┐   ┌─────────────┐
-    │   Whoop     │   │   Claude    │   │   iOS       │
-    │   API v2    │   │    API      │   │  Keychain   │
-    ├─────────────┤   ├─────────────┤   ├─────────────┤
-    │ OAuth 2.0   │   │ API Key     │   │ Secure      │
-    │ REST API    │   │ REST API    │   │ Storage     │
-    │ JSON        │   │ JSON        │   │             │
-    └─────────────┘   └─────────────┘   └─────────────┘
+    ┌─────────────┐   ┌──────────────┐   ┌─────────────┐
+    │   Whoop     │   │  Foundation  │   │   iOS       │
+    │   API v2    │   │   Models     │   │  Keychain   │
+    ├─────────────┤   ├──────────────┤   ├─────────────┤
+    │ OAuth 2.0   │   │ On-device    │   │ Secure      │
+    │ REST API    │   │ @Generable   │   │ Storage     │
+    │ JSON        │   │ Sin costo    │   │             │
+    └─────────────┘   └──────────────┘   └─────────────┘
            │                 │                 │
     ┌──────┴──────┐   ┌──────┴──────┐   ┌──────┴──────┐
     │ Recovery    │   │ Nutrition   │   │ Access      │

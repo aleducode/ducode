@@ -27,7 +27,7 @@ Una app que:
 - CRUD de alimentos disponibles
 - Configuracion de objetivos (perdida/mantenimiento/ganancia)
 - Dashboard con metricas de Whoop
-- Generacion de plan diario con Claude AI
+- Generacion de plan diario con Apple Intelligence (on-device, Foundation Models)
 - Registro manual de comidas consumidas
 - Tracking de progreso (calorias/proteina)
 - Soporte para Dark Mode
@@ -48,10 +48,10 @@ Una app que:
 | Persistencia | SwiftData |
 | Networking | URLSession + async/await |
 | Auth | OAuth 2.0 con URL Scheme |
-| IA | Claude API (Anthropic) |
+| IA | Foundation Models (Apple Intelligence, on-device) |
 | Fitness Data | Whoop API v2 |
 | Config | XcodeGen + xcconfig |
-| Target iOS | 18.0+ |
+| Target iOS | 26.0+ |
 
 ## Estructura del Proyecto
 
@@ -66,7 +66,7 @@ ducode_app/
 │   │   └── Objetivo.swift           # Objetivos del usuario
 │   ├── Services/
 │   │   ├── WhoopService.swift       # Integracion Whoop API v2
-│   │   └── NutritionAIService.swift # Integracion Claude API
+│   │   └── NutritionAIService.swift # Integracion Foundation Models (Apple Intelligence)
 │   ├── Views/
 │   │   ├── ContentView.swift        # TabView principal
 │   │   ├── DashboardView.swift      # Metricas y plan
@@ -87,7 +87,7 @@ ducode_app/
 
 - [Arquitectura](./ARCHITECTURE.md) - Diseno tecnico del sistema
 - [Modelos de Datos](./DATA_MODELS.md) - Esquema de base de datos
-- [Integraciones](./INTEGRATIONS.md) - Whoop y Claude API
+- [Integraciones](./INTEGRATIONS.md) - Whoop y Apple Intelligence
 - [Flujos de Usuario](./USER_FLOWS.md) - Journeys principales
 - [Configuracion](./SETUP.md) - Guia de instalacion
 - [Privacidad](./PRIVACY_POLICY.md) - Politica de privacidad
@@ -104,7 +104,6 @@ cp Secrets.xcconfig.template Secrets.xcconfig
 # 3. Editar Secrets.xcconfig con tus credenciales
 # WHOOP_CLIENT_ID = tu_client_id
 # WHOOP_CLIENT_SECRET = tu_client_secret
-# CLAUDE_API_KEY = tu_api_key
 
 # 4. Generar proyecto Xcode
 xcodegen generate
@@ -120,5 +119,9 @@ open DucodeApp.xcodeproj
    - Client Secret
    - Redirect URI: `ducode://oauth/callback`
 
-2. **Anthropic** - [console.anthropic.com](https://console.anthropic.com)
-   - API Key para Claude
+## Requisitos de Apple Intelligence
+
+La generación del plan usa **Foundation Models** (on-device, sin costo, privado). Requiere:
+- iPhone 15 Pro / Pro Max o iPhone 16 o superior
+- iOS 26 o superior
+- Apple Intelligence activada (Ajustes → Apple Intelligence y Siri)

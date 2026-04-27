@@ -34,9 +34,11 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>CLAUDE_API_KEY</key>
-	<string>$(CLAUDE_API_KEY)</string>
+	<string>3</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Ducode usa tus datos de salud (peso, pasos, sueño y entrenamientos) para personalizar tus planes de comida según tu estado físico real.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Ducode guarda las comidas que registres en Apple Health para que tu información nutricional esté centralizada.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
@@ -44,8 +46,6 @@
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
-	<key>UIRequiresFullScreen</key>
-	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

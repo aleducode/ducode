@@ -90,7 +90,7 @@
 
 2. **Generar Plan**
    - Tap "Generar Plan"
-   - Claude procesa: métricas + objetivo + alimentos
+   - Foundation Models procesa on-device: métricas + objetivo + alimentos
    - Muestra plan con comidas sugeridas
 
 3. **Revisar Plan**
@@ -263,6 +263,6 @@ El refresh de token es automático. Solo si falla completamente se pide re-auten
 └─────────────┘
 
 ┌─────────────┐
-│   Error     │ → API de Whoop/Claude no responde
+│   Error     │ → API de Whoop no responde / Apple Intelligence no disponible
 └─────────────┘
 ```

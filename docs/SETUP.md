@@ -2,11 +2,11 @@
 
 ## Requisitos Previos
 
-- macOS con Xcode 16+
-- iPhone con iOS 18+ (para testing)
+- macOS con Xcode 26+
+- iPhone con iOS 26+ y soporte de Apple Intelligence (iPhone 15 Pro+ o iPhone 16+)
 - Cuenta de desarrollador Apple (gratis para desarrollo local)
 - Cuenta de Whoop con membresia activa
-- Cuenta de Anthropic (Claude API)
+- Apple Intelligence activada en el dispositivo (Ajustes → Apple Intelligence y Siri)
 - XcodeGen instalado (`brew install xcodegen`)
 
 ## Paso 1: Configurar Whoop Developer
@@ -49,24 +49,21 @@ Copia y guarda:
 
 ---
 
-## Paso 2: Configurar Claude API
+## Paso 2: Activar Apple Intelligence
 
-### 2.1 Crear cuenta en Anthropic
+La app usa **Foundation Models** (on-device, gratis, privado) para generar los planes. No se requiere ninguna cuenta ni API key externa.
 
-1. Ve a [console.anthropic.com](https://console.anthropic.com)
-2. Crea una cuenta
-3. Agrega metodo de pago (uso estimado: $1-5/mes)
+### 2.1 Habilitar en el dispositivo
 
-### 2.2 Generar API Key
+1. En el iPhone, ve a **Ajustes → Apple Intelligence y Siri**
+2. Activa **Apple Intelligence**
+3. Espera a que el modelo se descargue (puede tardar varios minutos la primera vez)
 
-1. Ve a "API Keys"
-2. Click "Create Key"
-3. Nombre: "DucodeApp"
-4. Copia la key (solo se muestra una vez)
+### 2.2 Verificar disponibilidad
 
-```
-sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
+La app detecta automáticamente el estado de Apple Intelligence. Si no está disponible verás un mensaje en el dashboard explicando por qué (dispositivo no compatible, no activado, o modelo descargándose).
+
+**Dispositivos compatibles**: iPhone 15 Pro / Pro Max, iPhone 16 (todos los modelos), o superior.
 
 ---
 
@@ -88,7 +85,6 @@ Abre `Secrets.xcconfig` y reemplaza los valores:
 ```
 WHOOP_CLIENT_ID = tu-client-id-aqui
 WHOOP_CLIENT_SECRET = tu-client-secret-aqui
-CLAUDE_API_KEY = sk-ant-api03-tu-api-key-aqui
 ```
 
 **IMPORTANTE**: Este archivo esta en `.gitignore` y NO se sube al repositorio.
@@ -143,7 +139,7 @@ open DucodeApp.xcodeproj
 - [ ] Redirect vuelve a la app
 - [ ] Dashboard muestra metricas de Whoop (Recovery, Strain, HRV, Sueno)
 - [ ] Boton refresh (arriba derecha) actualiza datos
-- [ ] "Generar Plan" crea un plan con Claude
+- [ ] "Generar Plan" crea un plan con Apple Intelligence (on-device)
 
 ---
 
@@ -157,9 +153,9 @@ rm -rf DucodeApp.xcodeproj
 xcodegen generate
 ```
 
-### Error: "No such module 'SwiftData'"
+### Error: "No such module 'SwiftData'" o "No such module 'FoundationModels'"
 
-- Verifica que el target tenga iOS 18.0 como minimum deployment
+- Verifica que el target tenga iOS 26.0 como minimum deployment
 - Product > Clean Build Folder (Cmd+Shift+K)
 
 ### Error: OAuth callback no funciona
@@ -168,10 +164,12 @@ xcodegen generate
 - Verifica que el redirect URL en Whoop sea exactamente `ducode://oauth/callback`
 - Revisa los logs en Xcode (busca `[OAuth]` y `[Whoop]`)
 
-### Error: "Invalid API Key" de Claude
+### Error: "Apple Intelligence no disponible"
 
-- Verifica que copiaste la key completa incluyendo `sk-ant-`
-- Verifica que no haya espacios extra en `Secrets.xcconfig`
+- Verifica que el dispositivo soporte Apple Intelligence (iPhone 15 Pro+ o iPhone 16+)
+- Activa Apple Intelligence en Ajustes → Apple Intelligence y Siri
+- Si dice "modelo descargándose", espera a que termine la descarga
+- En simulador funciona si el Mac soporta Apple Intelligence
 
 ### Error: "401 Unauthorized" de Whoop
 
@@ -204,7 +202,7 @@ ducode_app/
 │   │   ├── DiaRegistro.swift
 │   │   └── Objetivo.swift
 │   ├── Services/
-│   │   ├── NutritionAIService.swift  # Claude API
+│   │   ├── NutritionAIService.swift  # Foundation Models (Apple Intelligence)
 │   │   └── WhoopService.swift        # Whoop API v2
 │   ├── Views/
 │   │   ├── ContentView.swift

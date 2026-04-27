@@ -1,127 +1,203 @@
-# DucodeApp - Nutricion Inteligente
+# Ducode
 
-## Vision General
+Una aplicación iOS personal que combina datos de **Whoop** y **Apple Health** con un coach nutricional impulsado por **Apple Intelligence**, ejecutándose 100% en el dispositivo.
 
-DucodeApp es una aplicacion iOS personal que integra datos de fitness de Whoop con recomendaciones nutricionales generadas por IA, creando planes de alimentacion personalizados basados en el estado fisico real del usuario.
+---
 
-## Problema que Resuelve
+## Visión
 
-Los planes de nutricion tradicionales son estaticos y no consideran:
-- El nivel de recuperacion diario
-- La intensidad del entrenamiento (strain)
-- La calidad del sueno
-- Los alimentos realmente disponibles en casa
+Los planes nutricionales tradicionales son estáticos. Ducode los hace **adaptativos** según tu estado fisiológico real y tus preferencias personales:
 
-## Solucion
+- Combina recovery, strain, sueño y HRV de Whoop con peso, pasos, kcal activas, vitales y workouts de Apple Health.
+- Usa **Foundation Models** (modelo de lenguaje on-device de iOS 26) para generar planes de comida diarios contextualizados.
+- Incluye un **chat-coach** conversacional que conoce todo tu perfil y responde preguntas sobre nutrición, recuperación, entreno y motivación.
+- Cero servidores propios, cero analítica, cero terceros: tu información nunca abandona tu iPhone.
 
-Una app que:
-1. **Lee metricas de Whoop** (recovery, strain, HRV, sueno)
-2. **Conoce tu inventario** de alimentos disponibles
-3. **Genera planes de comida** con IA adaptados al dia
-4. **Trackea tu cumplimiento** vs objetivos
+---
 
-## Alcance del MVP
+## Características principales
 
-### Incluido
-- Conexion con Whoop API v2 (OAuth 2.0)
-- CRUD de alimentos disponibles
-- Configuracion de objetivos (perdida/mantenimiento/ganancia)
-- Dashboard con metricas de Whoop
-- Generacion de plan diario con Apple Intelligence (on-device, Foundation Models)
-- Registro manual de comidas consumidas
-- Tracking de progreso (calorias/proteina)
-- Soporte para Dark Mode
+| Área              | Detalle                                                                                       |
+|-------------------|-----------------------------------------------------------------------------------------------|
+| Onboarding        | Intro de 3 páginas con autoría y privacidad, después flujo guiado de 6 pasos.                |
+| Whoop             | OAuth 2.0, sync histórico de 7 días, métricas live + snapshot persistente.                    |
+| Apple Health      | Lectura de composición corporal, actividad, vitales, sueño, workouts, nutrición consumida.   |
+| Plan diario       | Generado por Foundation Models con `@Generable`, sensible a recovery, sueño y deuda.         |
+| Coach AI          | Chat con `LanguageModelSession` streaming. Conoce tu objetivo, preferencias y datos del día.  |
+| Preferencias      | Cocinas (8 estilos), restricciones dietéticas, alergias, dislikes y notas libres al prompt.   |
+| Per-meal regen    | Botón circular ↻ por comida en el plan: regenera solo esa con un prompt focalizado.           |
+| Distribución      | Fastlane + App Store Connect API → un comando para subir a TestFlight.                        |
 
-### No incluido (futuro)
-- Escaneo de codigos de barras
-- Integracion con supermercados
-- Recetas detalladas con pasos
-- Apple Watch companion app
-- Sincronizacion en la nube
-- Multiples usuarios
+---
 
-## Stack Tecnologico
+## Stack
 
-| Componente | Tecnologia |
-|------------|------------|
-| UI | SwiftUI |
-| Persistencia | SwiftData |
-| Networking | URLSession + async/await |
-| Auth | OAuth 2.0 con URL Scheme |
-| IA | Foundation Models (Apple Intelligence, on-device) |
-| Fitness Data | Whoop API v2 |
-| Config | XcodeGen + xcconfig |
-| Target iOS | 26.0+ |
+| Capa             | Tecnología                                          |
+|------------------|-----------------------------------------------------|
+| Plataforma       | iOS 26.0+                                           |
+| UI               | SwiftUI                                             |
+| Persistencia     | SwiftData (`@Model` reactivo con `@Query`)          |
+| IA               | Foundation Models on-device (Apple Intelligence)    |
+| Networking       | URLSession + async/await                            |
+| Salud            | HealthKit (`HKHealthStore`)                         |
+| Auth             | OAuth 2.0 con URL Scheme                            |
+| Build            | XcodeGen + xcconfig                                 |
+| Distribución     | Fastlane + App Store Connect API + TestFlight       |
+| Lenguaje         | Swift 5.9                                           |
 
-## Estructura del Proyecto
+---
+
+## Estructura del proyecto
 
 ```
 ducode_app/
 ├── DucodeApp/
 │   ├── App/
-│   │   └── DucodeApp.swift          # Entry point
+│   │   └── DucodeApp.swift              Entry point, ModelContainer, scene phase
 │   ├── Models/
-│   │   ├── Alimento.swift           # Modelo de alimento
-│   │   ├── DiaRegistro.swift        # Registro diario
-│   │   └── Objetivo.swift           # Objetivos del usuario
+│   │   ├── Alimento.swift               Inventario de alimentos
+│   │   ├── Objetivo.swift               Meta del usuario (TMB Mifflin-St Jeor)
+│   │   ├── DiaRegistro.swift            Registro diario + ComidaRegistro
+│   │   ├── WhoopHistory.swift           Snapshot diario + analytics semanales
+│   │   ├── UserPreferences.swift        Cocinas, restricciones, alergias, notas
+│   │   └── ChatMessage.swift            Persistencia de mensajes del Coach
 │   ├── Services/
-│   │   ├── WhoopService.swift       # Integracion Whoop API v2
-│   │   └── NutritionAIService.swift # Integracion Foundation Models (Apple Intelligence)
-│   ├── Views/
-│   │   ├── ContentView.swift        # TabView principal
-│   │   ├── DashboardView.swift      # Metricas y plan
-│   │   ├── InventarioView.swift     # CRUD alimentos
-│   │   ├── ObjetivoView.swift       # Config objetivos
-│   │   └── RegistroComidaView.swift # Registro de comidas
+│   │   ├── WhoopService.swift           OAuth + Whoop API v2
+│   │   ├── WhoopSyncService.swift       Sync histórico → SwiftData snapshots
+│   │   ├── NutritionAIService.swift     Foundation Models + @Generable
+│   │   ├── HealthKitService.swift       Lecturas de Apple Health
+│   │   └── CoachChatService.swift       LanguageModelSession con contexto rico
 │   ├── Utilities/
-│   │   └── Config.swift             # Configuracion centralizada
+│   │   └── Config.swift                 AppConfig central
+│   ├── Views/
+│   │   ├── ContentView.swift            TabView + onboarding fullScreenCover
+│   │   ├── DashboardView.swift          Métricas + plan + Health360Card
+│   │   ├── Health360Card.swift          Resumen Apple Health expandible
+│   │   ├── PreferenciasComidaView.swift Tab Comidas (auto-save + regenerar)
+│   │   ├── ObjetivoView.swift           Editor de objetivo
+│   │   ├── WhoopHistoryView.swift       Histórico semanal
+│   │   ├── Coach/
+│   │   │   ├── CoachView.swift
+│   │   │   ├── ChatBubbleView.swift
+│   │   │   └── MarkdownText.swift
+│   │   └── Onboarding/
+│   │       ├── IntroView.swift          3 páginas: bienvenida / autor / privacidad
+│   │       ├── OnboardingCoordinator.swift
+│   │       ├── OnboardingComponents.swift
+│   │       ├── OnboardingWelcomeView.swift
+│   │       ├── OnboardingHealthStep.swift
+│   │       ├── OnboardingObjetivoStep.swift
+│   │       ├── OnboardingPreferencesStep.swift
+│   │       ├── OnboardingInventarioStep.swift
+│   │       └── OnboardingGeneratingStep.swift
+│   ├── Assets.xcassets/                 Iconos
+│   ├── DucodeApp.entitlements           HealthKit
 │   └── Info.plist
-├── docs/                            # Documentacion
-├── Secrets.xcconfig                 # Credenciales (gitignored)
-├── Secrets.xcconfig.template        # Template para credenciales
-├── project.yml                      # Config XcodeGen
+├── docs/                                Documentación (este archivo)
+├── envs/                                .p8 keys (gitignored)
+├── fastlane/                            Fastfile, Appfile, .env (gitignored)
+├── scripts/                             archive.sh, upload.sh
+├── Secrets.xcconfig                     Whoop credentials (gitignored)
+├── Secrets.xcconfig.template            Template público
+├── project.yml                          XcodeGen
 └── .gitignore
 ```
 
-## Estructura de Documentacion
+---
 
-- [Arquitectura](./ARCHITECTURE.md) - Diseno tecnico del sistema
-- [Modelos de Datos](./DATA_MODELS.md) - Esquema de base de datos
-- [Integraciones](./INTEGRATIONS.md) - Whoop y Apple Intelligence
-- [Flujos de Usuario](./USER_FLOWS.md) - Journeys principales
-- [Configuracion](./SETUP.md) - Guia de instalacion
-- [Privacidad](./PRIVACY_POLICY.md) - Politica de privacidad
+## Quick start
 
-## Quick Start
+### Requisitos
+- macOS con Xcode 26+ instalado
+- iPhone con Apple Intelligence habilitada (iPhone 15 Pro o superior, iOS 26+)
+- Cuenta Whoop con membresía activa
+- (Opcional, para distribuir) Apple Developer Program activo
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+
+### Setup
 
 ```bash
-# 1. Clonar el proyecto
-cd /Users/ducode/Desktop/projects/ducode_app
+# 1. Clonar
+git clone <repo> ducode_app && cd ducode_app
 
-# 2. Copiar template de secrets
+# 2. Credenciales Whoop
 cp Secrets.xcconfig.template Secrets.xcconfig
+# Editar Secrets.xcconfig con tu WHOOP_CLIENT_ID y WHOOP_CLIENT_SECRET
+# (developer.whoop.com → Create App → Redirect URI: ducode://oauth/callback)
 
-# 3. Editar Secrets.xcconfig con tus credenciales
-# WHOOP_CLIENT_ID = tu_client_id
-# WHOOP_CLIENT_SECRET = tu_client_secret
-
-# 4. Generar proyecto Xcode
+# 3. Generar proyecto Xcode
 xcodegen generate
 
-# 5. Abrir en Xcode
+# 4. Abrir en Xcode y correr
 open DucodeApp.xcodeproj
+# Cmd+R con un device físico (HealthKit no funciona en simulador)
 ```
 
-## Credenciales Necesarias
+Para el flujo completo paso a paso (incluyendo Apple Developer Portal, App Store Connect, TestFlight, capabilities, troubleshooting): ver [SETUP.md](./SETUP.md).
 
-1. **Whoop Developer** - [developer.whoop.com](https://developer.whoop.com)
-   - Client ID
-   - Client Secret
-   - Redirect URI: `ducode://oauth/callback`
+---
 
-## Requisitos de Apple Intelligence
+## Distribución
 
-La generación del plan usa **Foundation Models** (on-device, sin costo, privado). Requiere:
-- iPhone 15 Pro / Pro Max o iPhone 16 o superior
-- iOS 26 o superior
-- Apple Intelligence activada (Ajustes → Apple Intelligence y Siri)
+```bash
+# Subir un nuevo build a TestFlight (auto-bump del build number)
+fastlane beta
+
+# Con changelog custom
+fastlane beta changelog:"Mejoras en el Coach y nuevo modo nocturno"
+
+# Solo build local sin subir
+fastlane build
+
+# Ver último build en TestFlight
+fastlane latest
+```
+
+Distribución a amigos vía **TestFlight Internal Testing**: hasta 100 testers, sin Beta App Review, instantáneo. Ver [DISTRIBUTION.md](./DISTRIBUTION.md) para el flujo completo.
+
+---
+
+## Privacidad
+
+| Dato                    | Dónde vive                         | Sale del dispositivo |
+|-------------------------|------------------------------------|----------------------|
+| Tokens Whoop            | iOS Keychain                       | No                   |
+| Métricas Whoop          | SwiftData (`WhoopDailySnapshot`)   | No                   |
+| Datos de Apple Health   | HealthKit (Apple)                  | No                   |
+| Objetivos y preferencias| SwiftData                          | No                   |
+| Conversación con Coach  | SwiftData (`ChatMessage`)          | No                   |
+| Generación de IA        | Foundation Models on-device        | **Nunca**            |
+| Análisis de comportamiento | —                              | No existe            |
+
+La única salida de red es la API de Whoop (autenticada por OAuth 2.0). Toda inferencia de IA corre en el chip de tu iPhone.
+
+Ver [PRIVACY_POLICY.md](./PRIVACY_POLICY.md).
+
+---
+
+## Documentación
+
+| Documento                                        | Para qué                                            |
+|--------------------------------------------------|-----------------------------------------------------|
+| [ARCHITECTURE.md](./ARCHITECTURE.md)             | Diseño del sistema, capas, flujos de datos          |
+| [DATA_MODELS.md](./DATA_MODELS.md)               | Modelos `@Model`, structs, tipos `@Generable`       |
+| [INTEGRATIONS.md](./INTEGRATIONS.md)             | Whoop, HealthKit, Foundation Models                 |
+| [USER_FLOWS.md](./USER_FLOWS.md)                 | Journeys: intro, onboarding, daily, chat            |
+| [SETUP.md](./SETUP.md)                           | Setup local + capabilities + troubleshooting        |
+| [DISTRIBUTION.md](./DISTRIBUTION.md)             | Fastlane, TestFlight, internal testing              |
+| [COACH.md](./COACH.md)                           | Diseño del chat AI on-device                        |
+| [PRIVACY_POLICY.md](./PRIVACY_POLICY.md)         | Política de privacidad                              |
+
+---
+
+## Sobre el proyecto
+
+Ducode es una aplicación **personal**, no comercial. Construida por [Alejandro Duque](mailto:ducode@outlook.com) para uso propio y de un círculo cercano.
+
+El código vive en este repositorio como referencia técnica de cómo integrar Foundation Models, HealthKit y Whoop en una app SwiftUI moderna distribuida vía TestFlight.
+
+---
+
+## Licencia
+
+Uso personal. No redistribuir sin permiso.

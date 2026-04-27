@@ -1,74 +1,114 @@
-# Privacy Policy - DucodeApp
+# Política de Privacidad — DucodeApp
 
-**Last updated: January 2025**
+**Última actualización: abril 2026**
 
-## Overview
+## Resumen ejecutivo
 
-DucodeApp ("the App") is a personal nutrition tracking application that integrates with Whoop to provide personalized meal recommendations. This privacy policy explains how we collect, use, and protect your information.
+DucodeApp es una aplicación personal de salud y nutrición que combina datos de Whoop, Apple Health y un asistente conversacional. **Toda la inteligencia (planes, chat, recomendaciones) corre on-device con Apple Intelligence (Foundation Models).** No hay servidores propios. No se envían datos a terceros para procesamiento de IA. No hay analytics ni rastreo.
 
-## Information We Collect
+## 1. Procesamiento local (Apple Intelligence)
 
-### From Whoop Integration
-When you connect your Whoop account, we access:
-- Recovery score and metrics (HRV, resting heart rate, SpO2)
-- Daily strain score and calories burned
-- Sleep data (duration, quality, stages)
-- Workout information (type, duration, intensity)
-- Basic profile information (name, email)
+La generación de planes nutricionales y las respuestas del Coach se ejecutan completamente en tu iPhone usando Foundation Models de Apple. Tus datos no salen del dispositivo durante la inferencia. No hay llamadas a OpenAI, Anthropic, Google, ni cualquier otro proveedor de IA.
 
-### Information You Provide
-- Nutritional goals (weight, target calories, protein intake)
-- Food inventory and dietary preferences
-- Meal logs and consumption records
+Detalles técnicos en [./INTEGRATIONS.md](./INTEGRATIONS.md#2-foundation-models-apple-intelligence).
 
-## How We Use Your Information
+## 2. Datos que la app procesa
 
-Your data is used exclusively to:
-- Generate personalized daily meal plans based on your recovery and activity levels
-- Track your nutritional progress against your goals
-- Provide recommendations tailored to your available ingredients
+### 2.1 De HealthKit (Apple Health)
 
-## Data Storage
+La app solicita permisos read-only a las siguientes categorías. iOS te muestra una pantalla nativa para que elijas exactamente qué compartir.
 
-- **Local Storage**: All your data is stored locally on your device using iOS SwiftData
-- **No Cloud Storage**: We do not upload or store your personal data on external servers
-- **AI Processing**: Meal plan generation runs entirely on-device via Apple Intelligence (Foundation Models). No data leaves your device for AI processing.
+| Categoría             | Tipos                                                                                                |
+|-----------------------|------------------------------------------------------------------------------------------------------|
+| Composición corporal  | Peso, IMC, % grasa corporal, masa magra, altura                                                      |
+| Actividad             | Pasos, distancia, kcal activas, kcal basales, pisos subidos, minutos de ejercicio, horas de pie, VO2max |
+| Vitales               | Frecuencia cardíaca, FC en reposo, HRV (SDNN), SpO2, frecuencia respiratoria                         |
+| Nutrición             | Energía consumida, proteína, carbohidratos, grasa, agua                                              |
+| Sueño                 | Análisis de sueño (in-bed, awake, asleep core/deep/REM)                                              |
+| Workouts              | Sesiones de entrenamiento de los últimos 7 días                                                      |
+| Mindfulness           | Sesiones de mindfulness del día                                                                      |
 
-## Data Sharing
+Estos datos se leen para construir un `HealthSummary` en memoria que se inyecta al prompt del LLM on-device y se muestra en la card "Salud 360" del Dashboard. No se replican a ninguna otra base de datos.
 
-We do **NOT**:
-- Sell your personal information
-- Share your data with third parties for marketing
-- Store your health data on external servers
-- Track your location or browsing habits
+### 2.2 De Whoop
 
-The only external service that receives your data is:
-- **Whoop API**: To fetch your fitness metrics (with your explicit authorization)
+Cuando autorizas la conexión OAuth con Whoop, la app accede a:
 
-Meal plan generation is processed locally on your device using Apple Intelligence — no data is sent to any AI provider.
+- Recovery score, HRV (RMSSD), frecuencia cardíaca en reposo, SpO2, temperatura de piel
+- Strain del día, kilojoules quemados, frecuencia cardíaca promedio y máxima
+- Datos de sueño: duración, performance, eficiencia, etapas (light/deep/REM), deuda de sueño
+- Workouts: tipo de deporte, duración, strain, kilojoules, distancia, zonas cardíacas
+- Perfil básico: nombre, email
 
-## Your Rights
+Los datos de Whoop se guardan localmente como `WhoopDailySnapshot` (SwiftData) para histórico de 7 días.
 
-You can at any time:
-- Disconnect your Whoop account from the App
-- Delete all local data by uninstalling the App
-- Revoke access through Whoop's settings at whoop.com
+### 2.3 Que tú provees
 
-## Security
+- Objetivo: tipo (pérdida/mantenimiento/ganancia), peso actual, peso meta, altura, edad, nivel de actividad
+- Preferencias: cocinas favoritas, restricciones dietéticas, alergias, dislikes, notas extra
+- Inventario: alimentos con macros y cantidades disponibles
+- Mensajes del chat con el Coach
+- Comidas registradas
 
-- OAuth tokens are stored securely in iOS Keychain
-- All API communications use HTTPS encryption
-- No sensitive data is logged or exposed
+## 3. Almacenamiento
 
-## Changes to This Policy
+| Tipo de dato                    | Dónde se guarda                                | Notas                                              |
+|---------------------------------|------------------------------------------------|----------------------------------------------------|
+| Modelos de la app (objetivo, preferencias, inventario, snapshots Whoop, chat) | SwiftData local en tu iPhone | Se borran al desinstalar la app                    |
+| Tokens OAuth de Whoop           | Keychain de iOS                                | Cifrado a nivel de sistema operativo               |
+| Flags de UI (intro vista, onboarding, autorización HealthKit) | UserDefaults | Datos no sensibles                                 |
 
-We may update this privacy policy occasionally. Any changes will be reflected in the "Last updated" date.
+**No usamos iCloud sync.** **No exportamos a ningún backend.** **No hacemos backup remoto.**
 
-## Contact
+## 4. Comunicaciones de red
 
-For questions about this privacy policy or your data, contact:
-- Email: [your-email@ducode.me]
+La app solo realiza llamadas de red a:
+
+- `https://api.prod.whoop.com/...` — para OAuth y para descargar los datos de tu Whoop.
+- `https://api.prod.whoop.com/oauth/oauth2/auth` — pantalla de autorización en Safari.
+
+Toda la comunicación va sobre HTTPS. No hay tracking pixels, no hay CDN propio, no hay analytics SDKs, no hay crash reporting de terceros.
+
+## 5. Lo que la app NO hace
+
+- No vendemos información personal.
+- No compartimos tu data con terceros para marketing.
+- No almacenamos tu data en servidores externos.
+- No rastreamos tu ubicación.
+- No registramos eventos en herramientas de analytics (no hay Firebase, Amplitude, Mixpanel, etc).
+- No enviamos tu información a proveedores de IA externos.
+
+## 6. Tus derechos
+
+Puedes en cualquier momento:
+
+- **Desconectar Whoop**: tap en el botón "Logout" del Dashboard (esquina superior izquierda). Los tokens se borran del Keychain inmediatamente.
+- **Revocar HealthKit**: ve a Ajustes → Privacidad y seguridad → Salud → Ducode → desactiva las categorías que no quieras.
+- **Revocar permisos en el lado de Whoop**: entra a [whoop.com](https://whoop.com) → Settings → Apps and Connections → revoca DucodeApp.
+- **Borrar todos los datos locales**: desinstala la app. Toda la información persistida (SwiftData, UserDefaults, Keychain) se elimina con la app.
+- **Borrar la conversación con el Coach**: tap en el botón reset (ícono `arrow.counterclockwise`) en la esquina superior derecha de la pestaña Coach.
+
+## 7. Seguridad
+
+- Tokens OAuth en Keychain de iOS (cifrado por el sistema operativo).
+- Comunicaciones sobre HTTPS / TLS.
+- No se loguean tokens completos (solo se imprimen prefijos truncados en consola para debugging).
+- La inferencia de IA es on-device: tu data nutricional, médica y conversacional no transita por ningún servidor durante el procesamiento.
+
+## 8. Limitaciones de uso
+
+DucodeApp es una **aplicación personal**, construida por Alejandro Duque para uso propio y de un grupo cerrado de amigos vía TestFlight Internal Testing. No es un producto comercial. No reemplaza el consejo de un profesional de la salud, nutricionista o entrenador certificado. Las recomendaciones son orientativas.
+
+## 9. Cambios a esta política
+
+Cualquier cambio se reflejará en la fecha "Última actualización". Como la app no tiene servidores ni cuentas de usuario, no hay un mecanismo de notificación remota: el archivo se actualiza junto con cada release.
+
+## 10. Contacto
+
+Para preguntas sobre esta política o sobre tu data:
+
+- Email: alejoduquec@gmail.com
 
 ---
 
-*This app is for personal use and is not published on the App Store.*
+*Esta app es para uso personal y no se publica en el App Store. Distribución limitada vía TestFlight a un grupo cerrado de testers.*

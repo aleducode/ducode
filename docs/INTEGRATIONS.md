@@ -1,377 +1,350 @@
 # Integraciones Externas
 
+DucodeApp se integra con tres sistemas externos: la API pública de Whoop, los Foundation Models de Apple Intelligence (on-device) y HealthKit. No hay backend propio, ni servicios de terceros tipo Firebase / Sentry / analytics.
+
 ## 1. Whoop API v2
 
-### Descripcion
+Whoop es un wearable de fitness que mide recovery, strain, sueño, HRV y workouts. La app consume la API v2 con OAuth 2.0.
 
-Whoop es un wearable de fitness que trackea recovery, strain, sueno y HRV. Usamos la **API v2** para acceder a estos datos y personalizar recomendaciones nutricionales.
+**Base URL**: `https://api.prod.whoop.com/developer/v2`
+**Documentación oficial**: [developer.whoop.com](https://developer.whoop.com)
 
-**Documentacion oficial**: [developer.whoop.com](https://developer.whoop.com)
+### Datos consumidos
 
-### Datos que Obtenemos de Whoop
+| Métrica            | Descripción                                | Uso en la app                          |
+|--------------------|--------------------------------------------|----------------------------------------|
+| Recovery Score     | Recuperación 0-100%                        | Ajustar intensidad y calorías del día  |
+| Strain             | Esfuerzo acumulado 0-21                    | Estimar gasto adicional                |
+| HRV (RMSSD ms)     | Variabilidad cardíaca                      | Indicador de estado físico             |
+| Resting Heart Rate | Frecuencia cardíaca en reposo              | Indicador de recuperación              |
+| SpO2 / Skin Temp   | Saturación O2 / temperatura corporal       | Contexto adicional                     |
+| Sleep stages       | Inbed / awake / light / deep / REM / debt  | Ajustar plan, alertar deuda de sueño   |
+| Sleep performance  | Performance / efficiency / consistency     | Contexto para AI                       |
+| Workouts           | Sport, strain, kilojoule, HR, distancia    | Tipos top semanales y kcal quemadas    |
+| Profile            | Nombre y email                             | Saludo personalizado                   |
 
-| Metrica | Descripcion | Uso en la App |
-|---------|-------------|---------------|
-| **Recovery Score** | Porcentaje de recuperacion (0-100%) | Ajustar calorias del dia |
-| **Strain** | Nivel de esfuerzo acumulado (0-21) | Calcular necesidad energetica |
-| **HRV** | Variabilidad del ritmo cardiaco (ms) | Indicador de estado fisico |
-| **Resting Heart Rate** | Frecuencia cardiaca en reposo | Indicador de recuperacion |
-| **Sleep Hours** | Horas de sueno | Ajustar recomendaciones |
-| **Sleep Performance** | Calidad del sueno (%) | Contexto para IA |
-| **Workouts** | Entrenamientos realizados | Calcular gasto calorico |
-| **User Profile** | Nombre del usuario | Personalizacion |
-
-### Autenticacion: OAuth 2.0
+### OAuth 2.0
 
 ```
 ┌─────────────┐                                    ┌─────────────┐
 │   iOS App   │                                    │   Whoop     │
 └──────┬──────┘                                    └──────┬──────┘
        │                                                  │
-       │  1. User taps "Conectar Whoop"                   │
-       │─────────────────────────────────────────────────►│
-       │     GET /oauth/oauth2/auth                       │
-       │     ?client_id=xxx                               │
-       │     &redirect_uri=ducode://oauth/callback        │
-       │     &response_type=code                          │
-       │     &scope=read:recovery read:cycles...          │
+       │ 1. User taps "Conectar Whoop"                    │
+       │ → UIApplication.shared.open(authorizationURL)    │
        │                                                  │
-       │  2. User logs in & authorizes                    │
-       │◄─────────────────────────────────────────────────│
-       │     302 Redirect to ducode://oauth/callback      │
-       │     ?code=AUTHORIZATION_CODE                     │
+       │ 2. GET /oauth/oauth2/auth                        │
+       │    ?client_id=…&redirect_uri=ducode://oauth/…    │
+       │    &response_type=code                           │
+       │    &scope=offline read:recovery read:cycles …    │
        │                                                  │
-       │  3. Exchange code for token                      │
-       │─────────────────────────────────────────────────►│
-       │     POST /oauth/oauth2/token                     │
-       │     grant_type=authorization_code                │
-       │     code=AUTHORIZATION_CODE                      │
-       │     client_id & client_secret                    │
+       │ 3. User logs in & authorizes                     │
+       │ ◄──────────────────────────────────────────────┐ │
+       │ 302 ducode://oauth/callback?code=AUTH_CODE       │
        │                                                  │
-       │  4. Receive tokens                               │
-       │◄─────────────────────────────────────────────────│
-       │     { access_token, expires_in, scope }          │
+       │ 4. .onOpenURL → handleOAuthCallback(url:)        │
        │                                                  │
+       │ 5. POST /oauth/oauth2/token                      │
+       │    grant_type=authorization_code                 │
+       │    code=AUTH_CODE & client_id & client_secret    │
+       │ ────────────────────────────────────────────────►│
+       │                                                  │
+       │ 6. { access_token, refresh_token, expires_in }   │
+       │ ◄────────────────────────────────────────────────│
+       │   Tokens guardados en Keychain.                  │
+       │   isAuthenticated = true.                        │
+       │   fetchAllData()                                 │
 ```
 
-### Endpoints Utilizados (API v2)
+Scopes solicitados (definidos en `AppConfig.whoopScopes`):
 
-| Endpoint | Metodo | Descripcion | Scope Requerido |
-|----------|--------|-------------|-----------------|
-| `/v2/user/profile/basic` | GET | Perfil del usuario | `read:profile` |
-| `/v2/recovery` | GET | Recovery scores (paginado) | `read:recovery` |
-| `/v2/cycle` | GET | Ciclos fisiologicos/Strain (paginado) | `read:cycles` |
-| `/v2/activity/sleep` | GET | Datos de sueno (paginado) | `read:sleep` |
-| `/v2/activity/workout` | GET | Entrenamientos (paginado) | `read:workout` |
-
-**Base URL**: `https://api.prod.whoop.com/developer/v2`
-
-### Estructura de Respuestas
-
-#### User Profile
-```json
-{
-  "user_id": 27249357,
-  "email": "usuario@email.com",
-  "first_name": "Juan",
-  "last_name": "Du"
-}
+```
+offline           → necesario para refresh_token
+read:recovery
+read:cycles
+read:workout
+read:sleep
+read:profile
+read:body_measurement
 ```
 
-#### Recovery
-```json
-{
-  "records": [{
-    "cycle_id": 1236442864,
-    "sleep_id": "3ab78770-abd8-480b-a101-dd8b24040ffd",
-    "user_id": 27249357,
-    "created_at": "2026-01-04T16:09:47.581Z",
-    "updated_at": "2026-01-04T16:09:47.581Z",
-    "score_state": "SCORED",
-    "score": {
-      "user_calibrating": false,
-      "recovery_score": 49.0,
-      "resting_heart_rate": 63.0,
-      "hrv_rmssd_milli": 36.088436,
-      "spo2_percentage": 97.36364,
-      "skin_temp_celsius": 32.373
-    }
-  }],
-  "next_token": "eyIkIjoib0AxIiwibyI6MX0="
-}
-```
+`offline` es obligatorio si quieres mantener la sesión más allá de 1 hora.
 
-#### Cycle (Strain)
-```json
-{
-  "records": [{
-    "id": 1236442864,
-    "user_id": 27249357,
-    "created_at": "2026-01-04T16:09:42.407Z",
-    "updated_at": "2026-01-05T06:47:56.302Z",
-    "start": "2026-01-04T06:35:03.260Z",
-    "end": null,
-    "timezone_offset": "-05:00",
-    "score_state": "SCORED",
-    "score": {
-      "strain": 6.265218,
-      "kilojoule": 8003.789,
-      "average_heart_rate": 69,
-      "max_heart_rate": 144
-    }
-  }],
-  "next_token": "..."
-}
-```
+### Refresh token automático
 
-#### Workout
-```json
-{
-  "records": [{
-    "id": "8efe9f39-c0cb-48d7-a7df-4d4c3bacfe4b",
-    "user_id": 27249357,
-    "created_at": "2026-01-05T05:30:36.186Z",
-    "start": "2026-01-05T04:35:32.000Z",
-    "end": "2026-01-05T05:16:35.000Z",
-    "timezone_offset": "-05:00",
-    "sport_name": "cycling",
-    "score_state": "SCORED",
-    "score": {
-      "strain": 6.024919,
-      "average_heart_rate": 114,
-      "max_heart_rate": 144,
-      "kilojoule": 754.39343,
-      "percent_recorded": 1.0,
-      "zone_durations": {
-        "zone_zero_milli": 0,
-        "zone_one_milli": 120000,
-        "zone_two_milli": 300000,
-        "zone_three_milli": 180000,
-        "zone_four_milli": 60000,
-        "zone_five_milli": 0
-      }
-    }
-  }]
-}
-```
+`makeAuthenticatedRequest` adjunta `Authorization: Bearer <token>`. Si recibe `401 Unauthorized`, intenta `refreshAccessToken()` con el refresh token guardado y reintenta la request una vez. Si el refresh falla, lanza `WhoopError.notAuthenticated` y la UI invita al usuario a reconectarse.
 
-#### Sleep
-```json
-{
-  "records": [{
-    "id": "3ab78770-abd8-480b-a101-dd8b24040ffd",
-    "user_id": 27249357,
-    "created_at": "2026-01-04T16:09:47.581Z",
-    "start": "2026-01-04T04:30:00.000Z",
-    "end": "2026-01-04T11:30:00.000Z",
-    "score_state": "SCORED",
-    "score": {
-      "stage_summary": {
-        "total_in_bed_time_milli": 25200000,
-        "total_awake_time_milli": 1800000,
-        "total_light_sleep_time_milli": 10800000,
-        "total_slow_wave_sleep_time_milli": 5400000,
-        "total_rem_sleep_time_milli": 7200000,
-        "sleep_cycle_count": 4,
-        "disturbance_count": 2
-      },
-      "sleep_needed": {
-        "baseline_milli": 28800000,
-        "need_from_sleep_debt_milli": 3600000,
-        "need_from_recent_strain_milli": 1800000
-      },
-      "respiratory_rate": 14.5,
-      "sleep_performance_percentage": 85.0,
-      "sleep_efficiency_percentage": 92.0
-    }
-  }]
-}
-```
+### Endpoints utilizados
 
-### Notas Importantes de la API v2
+| Endpoint                    | Método | Scope               | Uso                                    |
+|-----------------------------|--------|---------------------|----------------------------------------|
+| `/user/profile/basic`       | GET    | `read:profile`      | Nombre y email                         |
+| `/recovery`                 | GET    | `read:recovery`     | Score más reciente / paginado          |
+| `/cycle`                    | GET    | `read:cycles`       | Strain del ciclo actual / paginado     |
+| `/activity/sleep`           | GET    | `read:sleep`        | Sesiones de sueño / paginado           |
+| `/activity/workout`         | GET    | `read:workout`      | Workouts / paginado                    |
 
-1. **IDs mixtos**: Algunos IDs son enteros (`cycle_id`), otros son UUIDs string (`sleep_id`, `workout.id`)
-2. **score_state**: Puede ser `SCORED`, `PENDING_SCORE`, o `UNSCORABLE`
-3. **score opcional**: Solo presente cuando `score_state` es `SCORED`
-4. **Paginacion**: Usa `next_token` para obtener mas registros
-5. **Numeros flotantes**: Algunos valores pueden tener precision extendida
+Todos soportan paginación con `next_token`. `WhoopSyncService.fetchPaginated(...)` itera hasta agotar la última página (con un safety limit de 10 páginas).
 
-### Manejo de Tokens
+### Sincronización histórica
+
+`WhoopSyncService.syncHistoricalData(days:)` (default 7) lanza las 4 queries en paralelo con `async let`, parsea las fechas en UTC y persiste un `WhoopDailySnapshot` por día. Si ya existe el snapshot del día, lo actualiza en lugar de duplicar.
+
+`onAppLaunch()` decide si re-sincroniza basándose en `lastSyncDate`: si han pasado más de 4 horas, sincroniza; sino, usa los snapshots cacheados.
+
+### Almacenamiento de tokens
 
 ```swift
-// Guardado seguro en Keychain
-KeychainHelper.save(key: "whoop_access_token", value: token)
-
-// Refresh automatico cuando expira (401)
-if httpResponse.statusCode == 401 {
-    if await refreshAccessToken() {
-        // Reintentar request original
-    }
+// WhoopService.swift
+private var accessToken: String? {
+    get { KeychainHelper.get(key: "whoop_access_token") }
+    set { /* save / delete según value */ }
 }
 ```
 
-### Interpretacion de Metricas
+Implementación de `KeychainHelper` con `kSecClassGenericPassword`. Tokens nunca se persisten a disco fuera del Keychain.
 
-#### Recovery Score
-| Rango | Estado | Recomendacion Nutricional |
-|-------|--------|---------------------------|
-| 67-100% | Verde (Alto) | Calorias normales, puede entrenar fuerte |
-| 34-66% | Amarillo (Medio) | Reducir 5-10% calorias, entreno moderado |
-| 0-33% | Rojo (Bajo) | Reducir 10-15% calorias, descanso |
+### Configuración
 
-#### Strain
-| Rango | Intensidad | Ajuste Calorico |
-|-------|------------|-----------------|
-| 0-9 | Bajo | Base |
-| 10-14 | Moderado | +200-400 kcal |
-| 15-18 | Alto | +400-600 kcal |
-| 18-21 | Extremo | +600-800 kcal |
+`Secrets.xcconfig` define dos variables:
+
+```
+WHOOP_CLIENT_ID = ...
+WHOOP_CLIENT_SECRET = ...
+```
+
+`project.yml` las pasa al `Info.plist` y `AppConfig` las lee desde `Bundle.main.infoDictionary`. Ver [./SETUP.md](./SETUP.md).
 
 ---
 
 ## 2. Foundation Models (Apple Intelligence)
 
-### Descripcion
-Apple Intelligence ejecuta un modelo de lenguaje **on-device** vía el framework `FoundationModels` (iOS 26+). DucodeApp lo usa para generar planes de comida personalizados basados en el contexto del usuario y datos de Whoop.
+La generación de planes y el chat con el Coach usan los modelos on-device de Apple Intelligence. **No hay API key, no hay costo por token y no hay datos saliendo del dispositivo.**
 
-### Autenticacion
-**Ninguna**. El modelo corre 100% en el dispositivo. No hay API key, ni costo, ni envío de datos a la nube.
+**Frameworks**: `FoundationModels` (importado en `NutritionAIService.swift` y `CoachChatService.swift`).
 
-### Disponibilidad
+### Requisitos
+
+| Requisito              | Valor                                       |
+|------------------------|---------------------------------------------|
+| Hardware               | iPhone 15 Pro / Pro Max o iPhone 16 (todos) |
+| iOS                    | 26.0 o superior                             |
+| Apple Intelligence     | Activado en Ajustes → Apple Intelligence    |
+| Modelo descargado      | Sí (la primera activación tarda minutos)    |
+
+### Detección de disponibilidad
+
+Antes de cada llamada se consulta:
 
 ```swift
-import FoundationModels
-
-let availability = SystemLanguageModel.default.availability
-// .available
-// .unavailable(.deviceNotEligible)         → no soporta Apple Intelligence
-// .unavailable(.appleIntelligenceNotEnabled) → usuario no la activó
-// .unavailable(.modelNotReady)             → descargándose
+availability = SystemLanguageModel.default.availability
 ```
 
-### Generación con structured output
+Estados manejados:
 
-Se usa `@Generable` para garantizar que el modelo devuelva JSON tipado, sin parseo frágil:
+| Estado                                           | Mensaje al usuario                                                       |
+|--------------------------------------------------|--------------------------------------------------------------------------|
+| `.available`                                     | (vacío, todo OK)                                                         |
+| `.unavailable(.deviceNotEligible)`               | "Tu dispositivo no soporta Apple Intelligence. Se requiere iPhone 15 Pro+" |
+| `.unavailable(.appleIntelligenceNotEnabled)`     | "Activa Apple Intelligence en Ajustes → Apple Intelligence y Siri."      |
+| `.unavailable(.modelNotReady)`                   | "El modelo se está descargando. Intenta de nuevo en unos minutos."        |
+| `.unavailable(otro)`                             | "Apple Intelligence no está disponible en este momento."                 |
+
+Tanto `NutritionAIService` como `CoachChatService` exponen `isAvailable: Bool` y `availabilityMessage: String`. El Dashboard muestra una card "Apple Intelligence no disponible" con botón Reintentar cuando aplica. El `OnboardingGeneratingStep` ofrece un fallback "Continuar al inicio" si AI no está listo durante el primer plan.
+
+### `LanguageModelSession`
+
+Cada operación crea o reutiliza una sesión:
+
+```swift
+let session = LanguageModelSession(instructions: systemPrompt)
+
+// Generación estructurada (plan completo)
+let response = try await session.respond(to: userPrompt, generating: PlanGenerado.self)
+let plan: PlanGenerado = response.content
+
+// Generación de UNA sola comida
+let response = try await session.respond(to: userPrompt, generating: ComidaGenerada.self)
+
+// Chat con streaming
+for try await partial in session.streamResponse(to: userMessage) {
+    streamingText = partial.content
+}
+```
+
+### `@Generable` y `@Guide`
+
+Las structs marcadas con `@Generable` garantizan que el modelo respete la estructura. `@Guide(description:)` orienta semánticamente cada campo.
 
 ```swift
 @Generable
 private struct PlanGenerado {
-    @Guide(description: "Análisis breve del estado y razón del plan")
+    @Guide(description: "Análisis personalizado en 1-2 frases")
     let resumen: String
-    let caloriasTotales: Int
-    let proteinaTotal: Int
+    @Guide(description: "Comidas en orden cronológico")
     let comidas: [ComidaGenerada]
-    let consejos: [String]
+    // …
 }
-
-let session = LanguageModelSession(instructions: instructions)
-let response = try await session.respond(
-    to: prompt,
-    generating: PlanGenerado.self
-)
-let plan = response.content  // Ya tipado y validado
 ```
 
-### Estructura del Prompt
+Definiciones completas en [./DATA_MODELS.md](./DATA_MODELS.md).
 
-El prompt se construye dinamicamente con:
+### Streaming en chat
 
-```
-1. OBJETIVO DEL USUARIO
-   - Tipo: Perdida/Mantenimiento/Ganancia
-   - Peso actual y meta
-   - Calorias y proteina objetivo
+`CoachChatService.send(_:context:)` consume `streamResponse(to:)`. Cada `partial.content` es **el texto acumulado hasta ese punto**, no un delta. La UI lo asigna directamente a `streamingText` y `ChatBubbleView` lo renderiza con `MarkdownText`. Cuando el stream termina, el último `partial.content` es la respuesta final que se persiste como `ChatMessage`.
 
-2. ESTADO ACTUAL (Whoop)
-   - Recovery score
-   - Strain
-   - Horas de sueno
-   - Entrenamiento previsto
+Si el stream lanza un error, se hace fallback a `session.respond(to:)` (no streaming).
 
-3. HISTORICO SEMANAL (Whoop, 7 días)
+### System instructions construidas dinámicamente
 
-4. ALIMENTOS DISPONIBLES
-   Lista de alimentos con macros
-```
+Tanto NutritionAI como Coach construyen las instrucciones desde código a partir del estado actual del usuario (objetivo, preferencias, Whoop, HealthSummary, plan, etc). No hay system prompt hardcodeado.
 
-Las reglas (rol del nutricionista, ajuste por recovery, formato de comidas) van en `instructions` de la sesión.
-
-### Requisitos del dispositivo
-
-- iPhone 15 Pro / Pro Max o iPhone 16+ (con chip que soporte Apple Intelligence)
-- iOS 26+
-- Apple Intelligence activada en Ajustes
-- Modelo on-device descargado (~3GB la primera vez)
-
-### Costo
-
-**Cero**. Es local, no hay tokens facturados.
+Ver detalle del Coach en [./COACH.md](./COACH.md).
 
 ---
 
-## 3. Deep Links (URL Scheme)
+## 3. HealthKit
 
-### Configuracion
+Integración nativa con Apple Health para complementar los datos de Whoop. La app es read-only por ahora.
 
-**Info.plist:**
+### Entitlement
+
+`DucodeApp/DucodeApp.entitlements`:
+
 ```xml
-<key>CFBundleURLTypes</key>
-<array>
-  <dict>
-    <key>CFBundleURLSchemes</key>
-    <array>
-      <string>ducode</string>
-    </array>
-  </dict>
-</array>
+<key>com.apple.developer.healthkit</key>
+<true/>
+<key>com.apple.developer.healthkit.access</key>
+<array/>
 ```
 
-### Manejo en App
+### Usage descriptions
 
-```swift
-// En DucodeApp.swift
-.onOpenURL { url in
-    // url = ducode://oauth/callback?code=xxx
-    if url.scheme == "ducode" {
-        Task {
-            await whoopService.handleOAuthCallback(url: url)
-        }
-    }
-}
+`Info.plist` (vía `project.yml`):
+
+```
+NSHealthShareUsageDescription:
+  "Ducode usa tus datos de salud (peso, pasos, sueño y entrenamientos) para
+   personalizar tus planes de comida según tu estado físico real."
+NSHealthUpdateUsageDescription:
+  "Ducode guarda las comidas que registres en Apple Health para que tu
+   información nutricional esté centralizada."
 ```
 
-### URLs Soportadas
+### Tipos leídos
 
-| URL | Accion |
-|-----|--------|
-| `ducode://oauth/callback?code=xxx` | Procesar OAuth callback de Whoop |
+Organizados por categoría (todos los `HKQuantityType` y `HKCategoryType` se declaran en `HealthKitService.readTypes`).
+
+| Categoría             | Tipos                                                                                                |
+|-----------------------|------------------------------------------------------------------------------------------------------|
+| Body composition      | `bodyMass`, `bodyMassIndex`, `bodyFatPercentage`, `leanBodyMass`, `height`                           |
+| Activity              | `stepCount`, `distanceWalkingRunning`, `activeEnergyBurned`, `basalEnergyBurned`, `flightsClimbed`, `appleExerciseTime`, `appleStandTime`, `vo2Max` |
+| Vitals                | `heartRate`, `restingHeartRate`, `heartRateVariabilitySDNN`, `oxygenSaturation`, `respiratoryRate`   |
+| Nutrition             | `dietaryEnergyConsumed`, `dietaryProtein`, `dietaryCarbohydrates`, `dietaryFatTotal`, `dietaryWater` |
+| Sleep                 | `sleepAnalysis` (incluye `inBed`, `awake`, `asleepCore/Deep/REM`)                                    |
+| Workouts              | `workoutType()` (últimos 7 días, agrega kcal y top 3 tipos)                                          |
+| Mindfulness           | `mindfulSession`                                                                                     |
+
+### Flujo de autorización
+
+```
+First launch
+    │
+    ▼
+OnboardingHealthStep / Dashboard banner
+    │ user taps "Conectar Apple Health"
+    ▼
+HealthKitService.requestAuthorization()
+    │ store.requestAuthorization(toShare: [], read: readTypes)
+    ▼
+iOS muestra sheet nativa por categoría (el usuario elige qué compartir)
+    │
+    ▼
+hasRequestedAuthorization = true (persistido en UserDefaults)
+    │
+    ▼
+HealthKitService.refreshAll()
+    │ ~30 queries en paralelo con async let
+    ▼
+HealthSummary publicado en @Published var summary
+    │
+    ▼
+Health360Card visible en Dashboard
+HealthSummary inyectado a NutritionAI y Coach
+```
+
+`hasRequestedAuthorization` se guarda en `UserDefaults` con la clave `healthKitHasRequestedAuthorization`. Esto evita re-pedir permiso en cada arranque y permite a la UI saber si debe mostrar el banner "Conectar Apple Health" o no.
+
+### `HealthSummary.generatePromptContext()`
+
+Convierte el snapshot a un bloque de texto compacto que se inyecta directamente al prompt del LLM (NutritionAI y Coach). Incluye solo los campos con datos.
+
+Ejemplo de output:
+
+```
+DATOS DE APPLE HEALTH:
+- Peso actual: 76.4kg, grasa 18.2%, masa magra 62.5kg
+- Hoy: 8421 pasos, 412 kcal activas, 6.1km, 32 min ejercicio
+- Vitales: RHR 54bpm, HRV 68ms, VO2max 48.1
+- Sueño anoche: 7.4h (88% eficiencia)
+- Workouts 7 días: 5 sesiones, 2840 kcal (Strength, Running, Cycling)
+- Ya consumido hoy: 1240 kcal, P92g, C140g, G34g
+- Agua hoy: 1800ml
+```
+
+### Comportamiento si el usuario deniega
+
+- Las queries devuelven `nil` y `summary.hasAnyData == false`.
+- `Health360Card` se oculta en el Dashboard.
+- El banner "Conectar Apple Health" no se muestra (porque `hasRequestedAuthorization == true`).
+- NutritionAI y Coach simplemente no inyectan el bloque de Apple Health al prompt.
+
+El usuario puede revocar permisos en cualquier momento desde Ajustes → Privacidad y seguridad → Salud → Ducode.
 
 ---
 
-## Diagrama de Integraciones
+## 4. Apple Intelligence Coach Chat
+
+Aplicación específica de Foundation Models para el chat. Se documenta brevemente aquí; ver [./COACH.md](./COACH.md) para el detalle completo.
+
+### Componentes
 
 ```
-                    ┌─────────────────┐
-                    │    DucodeApp    │
-                    └────────┬────────┘
-                             │
-           ┌─────────────────┼─────────────────┐
-           │                 │                 │
-           ▼                 ▼                 ▼
-    ┌─────────────┐   ┌──────────────┐   ┌─────────────┐
-    │   Whoop     │   │  Foundation  │   │   iOS       │
-    │   API v2    │   │   Models     │   │  Keychain   │
-    ├─────────────┤   ├──────────────┤   ├─────────────┤
-    │ OAuth 2.0   │   │ On-device    │   │ Secure      │
-    │ REST API    │   │ @Generable   │   │ Storage     │
-    │ JSON        │   │ Sin costo    │   │             │
-    └─────────────┘   └──────────────┘   └─────────────┘
-           │                 │                 │
-    ┌──────┴──────┐   ┌──────┴──────┐   ┌──────┴──────┐
-    │ Recovery    │   │ Nutrition   │   │ Access      │
-    │ Strain      │   │ Plans       │   │ Token       │
-    │ Sleep       │   │             │   │             │
-    │ Workouts    │   │             │   │             │
-    │ Profile     │   │             │   │             │
-    └─────────────┘   └─────────────┘   └─────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│ CoachView                                                    │
+│  • @Query messages: [ChatMessage]                            │
+│  • streaming bubble en vivo                                  │
+└──────────┬──────────────────────────────────────────────────┘
+           │ buildContext() → CoachContext
+           ▼
+┌─────────────────────────────────────────────────────────────┐
+│ CoachChatService                                             │
+│  • ensureSession(context:) → recrea si cambió el system prompt│
+│  • send(text, context) → streamResponse                      │
+│  • resetConversation(context:)                               │
+└──────────┬──────────────────────────────────────────────────┘
+           │ system instructions = perfil + prefs + Whoop +
+           │                       weekly + HealthSummary +
+           │                       plan + últimas comidas
+           ▼
+┌─────────────────────────────────────────────────────────────┐
+│ LanguageModelSession (on-device)                             │
+└─────────────────────────────────────────────────────────────┘
 ```
+
+### Multi-turn
+
+La `LanguageModelSession` mantiene el historial conversacional internamente. La app solo recrea la sesión cuando cambian las instrucciones (es decir, cuando cambia el contexto de fondo del usuario), preservando el chat mientras el contexto sea estable.
+
+### Persistencia
+
+Cada mensaje se guarda como `ChatMessage(role:content:timestamp:)` en SwiftData. Al borrar la conversación se borran todos los mensajes y se crea una sesión nueva.
+
+---
+
+## Documentos relacionados
+
+- [SETUP.md](./SETUP.md) — cómo configurar Whoop y Apple Intelligence
+- [DATA_MODELS.md](./DATA_MODELS.md) — `@Generable` y structs de prompt
+- [COACH.md](./COACH.md) — detalle del chat conversacional
+- [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) — qué se procesa y dónde

@@ -1,95 +1,96 @@
 # Arquitectura del Sistema
 
+Este documento describe la arquitectura interna de DucodeApp: capas, servicios, persistencia, integraciones y patrones de diseño.
+
 ## Diagrama General
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                                  iOS App                                     │
-│                                                                              │
-│  ┌────────────────────────────── Presentation ──────────────────────────┐   │
-│  │                                                                       │   │
-│  │  IntroView ──▶ OnboardingCoordinator ──▶ ContentView (TabView)        │   │
-│  │                                              │                        │   │
-│  │   ┌──────────┬──────────┬──────────┬──────────┬──────────┐           │   │
-│  │   ▼          ▼          ▼          ▼          ▼          ▼           │   │
-│  │ Dashboard  Coach    Historial  Comidas   Objetivo                     │   │
-│  │           (chat)   (Whoop 7d) (prefs+inv)                             │   │
-│  │   │         │                                                         │   │
-│  │   ├─ Health360Card                                                    │   │
-│  │   ├─ PlanDelDia (regenerar comida)                                    │   │
-│  │   └─ MetricsGrid (Whoop)                                              │   │
-│  └─────────────────────────────────────┬─────────────────────────────────┘   │
-│                                        │                                     │
-│  ┌─────────────────────────────────────┴─── Service Layer ─────────────┐    │
-│  │                                                                      │    │
-│  │  WhoopService          NutritionAIService       CoachChatService     │    │
-│  │  • OAuth 2.0           • LanguageModelSession   • LanguageModelSession│   │
-│  │  • Whoop API v2        • @Generable plan        • streamResponse     │    │
-│  │  • Keychain tokens     • Plan diario + regen    • System prompt din. │    │
-│  │                          una comida                                  │    │
-│  │                                                                      │    │
-│  │  WhoopSyncService                       HealthKitService             │    │
-│  │  • Sync 7 días paralelo                 • Auth HealthKit             │    │
-│  │  • Persiste WhoopDailySnapshot          • Lee 30+ tipos HK           │    │
-│  │  • Calcula WhoopWeeklyAnalytics         • HealthSummary + prompt ctx │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-│                                        │                                     │
-│  ┌────────────────────────── Data Layer ──────────────────────────────┐     │
-│  │                                                                     │     │
-│  │  SwiftData (ModelContainer)              UserDefaults / @AppStorage │     │
-│  │  • Alimento                              • hasSeenIntro             │     │
-│  │  • Objetivo                              • hasCompletedOnboarding   │     │
-│  │  • DiaRegistro                           • selectedTab              │     │
-│  │  • WhoopDailySnapshot                    • healthKitHasRequestedAuth│     │
-│  │  • UserPreferences                                                  │     │
-│  │  • ChatMessage                           Keychain                   │     │
-│  │                                          • whoop_access_token       │     │
-│  │  AppConfig (Info.plist → xcconfig)       • whoop_refresh_token      │     │
-│  └─────────────────────────────────────────────────────────────────────┘     │
-└──────────────────────────────────────────────────────────────────────────────┘
-            │                           │                          │
-            ▼                           ▼                          ▼
-   ┌────────────────┐         ┌──────────────────┐       ┌──────────────────┐
-   │ Whoop API v2   │         │ Foundation Models│       │   HealthKit      │
-   │ api.prod.whoop │         │   on-device      │       │  (system store)  │
-   └────────────────┘         └──────────────────┘       └──────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                                    iOS App                                    │
+│                                                                               │
+│  ┌──────────────────────────── Presentation ──────────────────────────────┐  │
+│  │                                                                         │  │
+│  │  IntroView ──▶ OnboardingCoordinator ──▶ ContentView (TabView)          │  │
+│  │  (3 páginas)   (6 pasos: welcome → health → objetivo                    │  │
+│  │                 → preferences → inventario → generating)                │  │
+│  │                                                                         │  │
+│  │   ┌──────────┬──────────┬──────────┬──────────┬──────────┐              │  │
+│  │   ▼          ▼          ▼          ▼          ▼          ▼              │  │
+│  │ Inicio    Coach     Historial  Comidas   Objetivo                       │  │
+│  │ (Dash)    (chat)    (Whoop 7d) (prefs)                                  │  │
+│  │   │         │                                                           │  │
+│  │   ├─ Health360Card (HealthKit)                                          │  │
+│  │   ├─ PlanDelDia (regenerar comida individual)                           │  │
+│  │   ├─ MetricsGrid (Recovery / Strain / HRV / Sueño)                      │  │
+│  │   └─ Banner Conectar Apple Health                                       │  │
+│  └─────────────────────────────────────┬───────────────────────────────────┘  │
+│                                        │                                      │
+│  ┌─────────────────────────────────────┴────── Service Layer ─────────────┐  │
+│  │                                                                         │  │
+│  │  WhoopService          NutritionAIService          CoachChatService     │  │
+│  │  • OAuth 2.0           • LanguageModelSession      • LanguageModelSession│ │
+│  │  • Whoop API v2        • @Generable PlanGenerado   • streamResponse     │  │
+│  │  • Tokens en Keychain  • generarPlanDiario(...)    • System prompt din. │  │
+│  │  • Métricas live       • regenerarComida(at:)      • CoachContext       │  │
+│  │                                                                         │  │
+│  │  WhoopSyncService                       HealthKitService                │  │
+│  │  • Sync 7 días en paralelo              • requestAuthorization          │  │
+│  │  • Persiste WhoopDailySnapshot          • refreshAll (30+ tipos)        │  │
+│  │  • Calcula WhoopWeeklyAnalytics         • HealthSummary + prompt ctx    │  │
+│  └─────────────────────────────────────────────────────────────────────────┘  │
+│                                        │                                      │
+│  ┌─────────────────────────── Data Layer ────────────────────────────────┐   │
+│  │                                                                        │   │
+│  │  SwiftData (ModelContainer)              UserDefaults / @AppStorage    │   │
+│  │  • Alimento                              • hasSeenIntro                │   │
+│  │  • Objetivo                              • hasCompletedOnboarding      │   │
+│  │  • DiaRegistro                           • selectedTab                 │   │
+│  │  • WhoopDailySnapshot                    • healthKitHasRequestedAuth   │   │
+│  │  • UserPreferences                                                     │   │
+│  │  • ChatMessage                           Keychain                      │   │
+│  │                                          • whoop_access_token          │   │
+│  │  AppConfig (Info.plist ← Secrets.xcconfig)│ whoop_refresh_token        │   │
+│  └────────────────────────────────────────────────────────────────────────┘   │
+└───────────────────────────────────────────────────────────────────────────────┘
+            │                          │                            │
+            ▼                          ▼                            ▼
+   ┌────────────────┐         ┌──────────────────┐         ┌──────────────────┐
+   │ Whoop API v2   │         │ Foundation Models│         │   HealthKit      │
+   │ api.prod.whoop │         │   on-device      │         │  (system store)  │
+   └────────────────┘         └──────────────────┘         └──────────────────┘
 ```
 
-Toda la inteligencia (planes, chat, recomendaciones) corre **on-device** con Foundation Models. La app no tiene servidores propios y solo se comunica con la API pública de Whoop.
-
----
+Toda la inteligencia (planes, chat, recomendaciones) corre on-device con Foundation Models. La app no tiene servidores propios y solo se comunica con la API pública de Whoop sobre HTTPS.
 
 ## TabView principal
 
-`ContentView` define cinco tabs persistidos en `@AppStorage("selectedTab")`. El estado se expone para que vistas hijas (ej. el botón "Inicio" del Coach) puedan navegar entre tabs sin pasar por NavigationStack.
+`ContentView` define cinco tabs persistidos en `@AppStorage("selectedTab")`. El estado se expone para que vistas hijas (por ejemplo, el botón "Inicio" del Coach) puedan navegar entre tabs sin ScrollView ni NavigationStack adicional.
 
-| Tag | Tab        | View                    | Función                                                  |
-|-----|------------|-------------------------|----------------------------------------------------------|
-| 0   | Inicio     | `DashboardView`         | Métricas Whoop, Salud 360, plan del día, regenerar comida |
-| 1   | Coach      | `CoachView`             | Chat conversacional con Apple Intelligence              |
-| 2   | Historial  | `WhoopHistoryView`      | Tendencias y analytics 7 días desde `WhoopDailySnapshot` |
-| 3   | Comidas    | `PreferenciasComidaView`| Cocinas, restricciones, alergias, notas extra, inventario|
-| 4   | Objetivo   | `ObjetivoView`          | TMB/TDEE, peso, altura, edad, nivel de actividad        |
+| Tag | Tab        | View                     | Función                                                       |
+|-----|------------|--------------------------|---------------------------------------------------------------|
+| 0   | Inicio     | `DashboardView`          | Métricas Whoop, Salud 360, plan del día, regenerar comida     |
+| 1   | Coach      | `CoachView`              | Chat conversacional con Apple Intelligence                    |
+| 2   | Historial  | `WhoopHistoryView`       | Tendencias y analytics 7 días desde `WhoopDailySnapshot`      |
+| 3   | Comidas    | `PreferenciasComidaView` | Cocinas, restricciones, alergias, notas extra, inventario     |
+| 4   | Objetivo   | `ObjetivoView`           | TMB/TDEE, peso, altura, edad, nivel de actividad              |
 
 Sobre el TabView, `ContentView` dispara dos `fullScreenCover` secuenciales:
 
-1. **`IntroView`** si `!hasSeenIntro` (3 páginas: bienvenida, creador, privacidad).
-2. **`OnboardingCoordinator`** si `hasSeenIntro && whoopService.isAuthenticated && !hasCompletedOnboarding`.
+1. `IntroView` si `!hasSeenIntro` (3 páginas: bienvenida, creador, privacidad).
+2. `OnboardingCoordinator` si `hasSeenIntro && whoopService.isAuthenticated && !hasCompletedOnboarding`.
 
----
+Existe un backfill que marca `hasCompletedOnboarding = true` cuando el usuario ya tenía un `Objetivo` previo, evitando re-entrar al onboarding tras una actualización.
 
 ## Capas
 
 ### 1. Presentation Layer (SwiftUI)
 
-Estructura de carpetas en `DucodeApp/Views/`:
-
 ```
-Views/
+DucodeApp/Views/
 ├─ ContentView.swift                  TabView raíz + presentación de intro/onboarding
 ├─ DashboardView.swift                Métricas Whoop, plan, fallback a snapshot
 ├─ Health360Card.swift                Card expandible con HealthSummary
-├─ PreferenciasComidaView.swift       Auto-save de prefs + inventario + regenerar
+├─ PreferenciasComidaView.swift       Auto-save prefs + inventario + regenerar plan
 ├─ ObjetivoView.swift                 Configuración TMB/TDEE
 ├─ WhoopHistoryView.swift             Charts de la última semana
 ├─ Coach/
@@ -97,246 +98,242 @@ Views/
 │  ├─ ChatBubbleView.swift            Bubbles + TypingIndicator
 │  └─ MarkdownText.swift              Parser markdown ligero
 └─ Onboarding/
-   ├─ IntroView.swift                 3 páginas pre-Whoop
-   ├─ OnboardingCoordinator.swift     Máquina de 6 pasos + back/progress
-   ├─ OnboardingComponents.swift      Chip, button, header, stepper, progress bar
-   ├─ OnboardingWelcomeView.swift     Hero post-Whoop con métricas
+   ├─ IntroView.swift                 3 páginas pre-Whoop (bienvenida/creador/privacidad)
+   ├─ OnboardingCoordinator.swift     Máquina de estados con progress bar y back button
+   ├─ OnboardingComponents.swift      SelectionChip, OnboardingPrimaryButton, etc.
+   ├─ OnboardingWelcomeView.swift     Post-Whoop celebration
    ├─ OnboardingHealthStep.swift      Auth HealthKit + pre-fill peso/altura
-   ├─ OnboardingObjetivoStep.swift    Tipo, antropometría, nivel actividad
-   ├─ OnboardingPreferencesStep.swift Cocinas, restricciones, alergias, notas
-   ├─ OnboardingInventarioStep.swift  Selección rápida sugerencias
-   └─ OnboardingGeneratingStep.swift  Saving → generating → done + fallback AI
+   ├─ OnboardingObjetivoStep.swift    Tipo objetivo + antropometría + actividad
+   ├─ OnboardingPreferencesStep.swift Cocinas, restricciones, alergias, dislikes, notas
+   ├─ OnboardingInventarioStep.swift  Selección de alimentos comunes (skip-friendly)
+   └─ OnboardingGeneratingStep.swift  Saving → Generating → Done (con fallback AI off)
 ```
 
-Patrones:
+Patrones aplicados:
 
-- **MVVM ligero**: las views usan `@Query` (SwiftData) y `@EnvironmentObject` para los servicios. No hay ViewModels intermedios.
-- **Inyección de dependencias** vía `.environmentObject()` desde `DucodeApp.swift`.
-- **Persistencia de UI** mediante `@AppStorage` (tab seleccionado, flags de intro/onboarding).
-- **Auto-save reactivo**: `PreferenciasComidaView` observa los `@State` con `onChange` y persiste en SwiftData sin botón de guardar.
-- **Fallback de datos**: el Dashboard lee Whoop live; si está vacío al cold start, usa el último `WhoopDailySnapshot` (continuidad entre lanzamientos).
+- **MVVM ligero**: las views consumen `@Query` directamente para datos persistidos y `@EnvironmentObject` para los servicios.
+- **Inyección de dependencias**: `DucodeApp` instancia los services como `@StateObject` y los expone con `.environmentObject(...)`.
+- **State sharing entre tabs**: `@AppStorage("selectedTab")` permite a una vista mover al usuario a otro tab sin un coordinator dedicado.
+- **fullScreenCover encadenados**: `IntroView` y `OnboardingCoordinator` se presentan sobre el TabView según flags persistidas.
 
 ### 2. Service Layer
 
-Cada servicio es `@MainActor` + `ObservableObject` instanciado como `@StateObject` en `DucodeApp.swift` y compartido por toda la app vía `@EnvironmentObject`.
+Todos los servicios son `@MainActor class ... ObservableObject` y se instancian una sola vez en `DucodeApp`.
 
-#### `WhoopService`
+#### WhoopService (`Services/WhoopService.swift`)
 
-OAuth 2.0 con Whoop + cliente API v2 (`https://api.prod.whoop.com/developer/v2`).
+Responsabilidad: OAuth 2.0 con Whoop, llamadas a la API v2 y exposición de las métricas de hoy en vivo.
 
-- **Flujo OAuth**: `getAuthorizationURL()` → user navega → callback `ducode://oauth/callback` capturado en `DucodeApp.onOpenURL` → `exchangeCodeForToken(code:)`.
-- **Tokens en Keychain**: `whoop_access_token` y `whoop_refresh_token` mediante `KeychainHelper`.
-- **Refresh automático**: si una request retorna 401, llama `refreshAccessToken()` y reintenta.
-- **Datos en memoria**: `todayRecovery`, `todayCycle`, `lastSleep`, `recentWorkouts`, `currentUser`.
-- **Endpoints consumidos**: `/user/profile/basic`, `/recovery`, `/cycle`, `/activity/sleep`, `/activity/workout`.
+- Genera el `authorizationURL` con scopes (`offline read:recovery read:cycles read:workout read:sleep read:profile read:body_measurement`).
+- `handleOAuthCallback(url:)` extrae el `code` y lo intercambia por tokens.
+- Tokens guardados en Keychain (`whoop_access_token`, `whoop_refresh_token`).
+- `makeAuthenticatedRequest` adjunta `Authorization: Bearer …`, refresca el token al recibir 401 y reintenta una vez.
+- Endpoints consumidos: `/user/profile/basic`, `/recovery`, `/cycle`, `/activity/sleep`, `/activity/workout`.
+- Expone `recoveryPercentage`, `strainScore`, `hrvValue`, `restingHeartRate`, `sleepHours`, `kilojoulesSpent`, `caloriesSpent`, etc., como computed properties para el Dashboard.
+- `logout()` borra tokens y limpia estado en memoria.
 
-Detalles de la API: ver [`./INTEGRATIONS.md`](./INTEGRATIONS.md).
+#### WhoopSyncService (`Services/WhoopSyncService.swift`)
 
-#### `WhoopSyncService`
+Responsabilidad: snapshot histórico de 7 días para alimentar Coach y NutritionAI.
 
-Sincronización histórica para alimentar el dashboard en frío y los analytics semanales.
+- `configure(modelContext:whoopService:)` se llama al inicio para inyectar dependencias.
+- `syncHistoricalData(days:)` hace 4 fetches en paralelo (recoveries / cycles / sleeps / workouts) usando `async let`, deduplica por día y persiste como `WhoopDailySnapshot`.
+- Comparación de fechas se hace con calendario UTC porque Whoop sirve en UTC.
+- `loadCachedAnalytics()` consulta los últimos 7 días de snapshots y construye un `WhoopWeeklyAnalytics` (struct, no persistido).
+- `onAppLaunch()` decide si re-sincroniza basándose en `lastSyncDate` (>4h).
+- Background tasks están registradas pero como placeholder (sync en foreground por ahora).
 
-- `syncHistoricalData(days: 7)` ejecuta los cuatro fetch en paralelo con `async let`.
-- Procesa respuestas y mapea cada fecha a un `WhoopDailySnapshot` (UTC) en SwiftData. Deduplica por día.
-- Calcula `WhoopWeeklyAnalytics` (computed, no persistido) sobre los snapshots: promedios, tendencias, deuda de sueño, breakdown de workouts.
-- `onAppLaunch()` decide sincronizar si han pasado más de 4 horas desde el último sync.
-- Stub de background tasks (registrado, sin implementación activa por ahora).
+#### NutritionAIService (`Services/NutritionAIService.swift`)
 
-#### `NutritionAIService`
+Responsabilidad: generación de planes diarios y regeneración de comidas con Foundation Models.
 
-Generación de planes nutricionales **on-device** vía Foundation Models.
+- `availability: SystemLanguageModel.Availability` — detecta `.available`, `.unavailable(.deviceNotEligible)`, `.unavailable(.appleIntelligenceNotEnabled)` o `.unavailable(.modelNotReady)` y mapea a un mensaje en español.
+- `buildInstructions(preferences:)` construye el system prompt con las cocinas, restricciones, alergias, dislikes y notas extra del usuario.
+- `generarPlanDiario(...)` crea una `LanguageModelSession`, llama `respond(to:generating: PlanGenerado.self)` y mapea el resultado a `PlanDiario` (modelo de display).
+- `regenerarComida(at:)` reemplaza una sola comida del plan actual sin tocar las demás. Usa el `tipo`, calorías y proteína actuales como restricciones y le pasa los otros platos del día como "no repetir".
+- Inyecta al prompt del usuario el `objetivo`, los `alimentosDisponibles`, las métricas Whoop de hoy, el `WhoopWeeklyAnalytics` y el `HealthSummary` si están disponibles.
+- `regeneratingMealIndex: Int?` permite a la UI mostrar un spinner sólo en la fila correspondiente.
 
-- `LanguageModelSession(instructions:)` con system prompt construido dinámicamente desde `UserPreferences` (cocinas + restricciones + alergias + dislikes + notas extra).
-- Output estructurado garantizado por `@Generable`: `PlanGenerado` → `[ComidaGenerada]` → `[IngredienteGenerado]`.
-- `generarPlanDiario(...)` crea el plan completo (4 comidas).
-- `regenerarComida(at:)` regenera UNA comida específica respetando macros y evitando duplicar nombres del resto del plan. Publica `regeneratingMealIndex` para que la UI marque solo la card afectada.
-- Inyecta al prompt: objetivo, Whoop hoy, `WhoopWeeklyAnalytics.generatePromptContext()`, `HealthSummary.generatePromptContext()`, alimentos disponibles del inventario.
-- `availability: SystemLanguageModel.Availability` se publica para que la UI muestre un estado claro: dispositivo no elegible, Apple Intelligence apagada, modelo descargándose, o disponible.
+#### CoachChatService (`Services/CoachChatService.swift`)
 
-Esquema completo de los `@Generable`: ver [`./DATA_MODELS.md`](./DATA_MODELS.md).
+Responsabilidad: chat conversacional multi-turn con todo el contexto del usuario.
 
-#### `CoachChatService`
+- Mantiene una `LanguageModelSession` viva con instrucciones construidas a partir de un `CoachContext` (perfil, preferencias, Whoop hoy, weeklyAnalytics, HealthSummary, plan actual, últimas comidas).
+- `ensureSession(context:)` re-crea la sesión solo cuando el contexto cambia (compara la cadena de instrucciones).
+- `send(_:context:)` invoca `session.streamResponse(to:)` y publica el texto incremental en `streamingText`. Si el stream falla, hace fallback a `respond(to:)`.
+- `resetConversation(context:)` crea una sesión nueva (ver Coach.md para más detalle).
 
-Chat conversacional multi-turn con Apple Intelligence.
+Ver [./COACH.md](./COACH.md) para detalle de prompt, contexto y persistencia.
 
-- Mantiene una `LanguageModelSession` viva. La sesión se reconstruye cuando el contexto cambia significativamente (`buildInstructions()` cambia) o cuando se resetea la conversación.
-- `streamResponse(to:)` produce `AsyncSequence` de `partial.content`; la UI actualiza `streamingText` en tiempo real. Si el stream falla, hace fallback a `respond(to:)` no-streaming.
-- System prompt incluye: persona "Coach", reglas de tono (sin headers, negritas inline ocasionales, máximo 1 emoji), perfil del usuario, preferencias, Whoop hoy, histórico semanal, `HealthSummary`, plan actual, últimas comidas registradas.
-- `CoachContext` agrupa los inputs y se construye en `CoachView.buildContext()` desde los `@Query` y los servicios.
+#### HealthKitService (`Services/HealthKitService.swift`)
 
-Detalles del Coach: ver [`./COACH.md`](./COACH.md).
+Responsabilidad: leer Apple Health en bloque y empaquetar todo en un `HealthSummary` listo para inyectar al LLM y para mostrar en `Health360Card`.
 
-#### `HealthKitService`
+- `hasRequestedAuthorization` se persiste en `UserDefaults` (clave `healthKitHasRequestedAuthorization`) para evitar re-pedir permiso en cada arranque.
+- `requestAuthorization()` pide read-only sobre todos los `readTypes` definidos.
+- `refreshAll()` lanza ~30 queries en paralelo con `async let` y construye un único `HealthSummary`.
+- `generatePromptContext()` (extension de `HealthSummary`) produce un bloque de texto compacto que NutritionAIService y CoachChatService inyectan al prompt.
 
-Lectura de Apple Health y empaquetado para el LLM.
+Categorías leídas:
 
-- `requestAuthorization()` pide acceso de lectura sobre todos los tipos relevantes en una sola llamada.
-- `hasRequestedAuthorization` se persiste en `UserDefaults` para no volver a presentar la pantalla de auth en cold starts.
-- `refreshAll()` ejecuta queries en paralelo (`async let`) sobre composición corporal, actividad de hoy, vitales, sueño de anoche, workouts de los últimos 7 días, nutrición ya consumida y mindfulness.
-- Resultado: struct `HealthSummary` con todas las métricas opcionales y `generatePromptContext()` para inyectar al prompt del LLM y del Coach.
+| Categoría             | Tipos                                                                                  |
+|-----------------------|----------------------------------------------------------------------------------------|
+| Body composition      | bodyMass, bodyMassIndex, bodyFatPercentage, leanBodyMass, height                        |
+| Activity              | stepCount, distanceWalkingRunning, activeEnergyBurned, basalEnergyBurned, flightsClimbed, appleExerciseTime, appleStandTime, vo2Max |
+| Vitals                | heartRate, restingHeartRate, heartRateVariabilitySDNN, oxygenSaturation, respiratoryRate |
+| Nutrition             | dietaryEnergyConsumed, dietaryProtein, dietaryCarbohydrates, dietaryFatTotal, dietaryWater |
+| Sleep                 | sleepAnalysis (in-bed, awake, asleepCore/Deep/REM)                                      |
+| Workouts              | workoutType (últimos 7 días, sumando kcal y top types)                                  |
+| Mindfulness           | mindfulSession (minutos hoy)                                                            |
 
-Lista exhaustiva de tipos de HealthKit leídos: ver [`./INTEGRATIONS.md`](./INTEGRATIONS.md#healthkit).
+Ver [./INTEGRATIONS.md](./INTEGRATIONS.md) para el flujo de autorización completo.
 
 ### 3. Data Layer
 
 #### SwiftData
 
-`ModelContainer` declarado en `DucodeApp.init` con todos los `@Model`:
+Un único `ModelContainer` se crea en `DucodeApp.init()` con todos los modelos:
 
 ```swift
-ModelContainer(
+modelContainer = try ModelContainer(
     for: Alimento.self,
-         Objetivo.self,
-         DiaRegistro.self,
-         WhoopDailySnapshot.self,
-         UserPreferences.self,
-         ChatMessage.self
+        Objetivo.self,
+        DiaRegistro.self,
+        WhoopDailySnapshot.self,
+        UserPreferences.self,
+        ChatMessage.self
 )
 ```
 
-Las views consumen los datos vía `@Query`. El sync de Whoop usa el `mainContext` del container compartido (configurado desde `DucodeApp.configureAndSync()`).
+El container se inyecta con `.modelContainer(modelContainer)` y el contexto principal se reutiliza para `WhoopSyncService.configure(modelContext:...)`.
 
-#### UserDefaults / `@AppStorage`
+Detalle de cada modelo en [./DATA_MODELS.md](./DATA_MODELS.md).
 
-- `hasSeenIntro` — controla `IntroView`.
-- `hasCompletedOnboarding` — controla `OnboardingCoordinator`.
-- `selectedTab` — tab actual del `TabView`, manipulable desde subviews.
-- `healthKitHasRequestedAuthorization` — gestiona si el banner de "Conectar Apple Health" aparece o no.
+#### Persistencia de "última fuente conocida"
 
-#### Keychain
-
-Tokens OAuth de Whoop almacenados con `KeychainHelper.save/get/delete` (nivel `kSecClassGenericPassword`).
-
-#### `AppConfig` (Info.plist → xcconfig)
-
-`AppConfig` lee `WHOOP_CLIENT_ID` y `WHOOP_CLIENT_SECRET` desde `Bundle.main.infoDictionary`. Estos valores se inyectan en build time vía `Secrets.xcconfig` → `project.yml` → `Info.plist`. Si faltan, la app hace `fatalError` en arranque (fallo explícito mejor que silencioso).
-
----
-
-## Foundation Models (Apple Intelligence)
-
-### `LanguageModelSession`
-
-Toda la inteligencia generativa usa el framework `FoundationModels`:
+El Dashboard implementa un patrón simple de fallback para que las métricas Whoop nunca aparezcan en cero entre arranques:
 
 ```swift
-let session = LanguageModelSession(instructions: systemPrompt)
-let response = try await session.respond(to: prompt, generating: PlanGenerado.self)
-let stream  = session.streamResponse(to: userMessage)
-```
-
-### `@Generable`
-
-Macro de Swift que garantiza la estructura del output. La app define tres tipos generables (privados de `NutritionAIService`):
-
-```swift
-@Generable
-private struct PlanGenerado {
-    @Guide(description: "Análisis personalizado en 1-2 frases")
-    let resumen: String
-    let caloriasTotales: Int
-    let proteinaTotal: Int
-    let comidas: [ComidaGenerada]
-    let consejos: [String]
+private var dashboardRecovery: Double {
+    whoopService.recoveryPercentage > 0
+        ? whoopService.recoveryPercentage
+        : (latestSnapshot?.recoveryScore ?? 0)
 }
 ```
 
-`@Guide` documenta la intención de cada campo para mejorar la fidelidad del modelo.
+La live data del `WhoopService` tiene prioridad. Si está vacía (ej. la app acaba de abrir y aún no llamó `fetchAllData`), cae al `WhoopDailySnapshot` más reciente. Esto rinde una UX inmediata sin loaders innecesarios.
 
-### Streaming
+#### UserDefaults / @AppStorage
 
-`CoachChatService.send(...)` consume `streamResponse(to:)` y actualiza `streamingText` en cada `partial`. La view enlaza esa propiedad para renderizar caracter por caracter en el bubble del asistente.
+| Clave                                      | Tipo  | Uso                                              |
+|--------------------------------------------|-------|--------------------------------------------------|
+| `hasSeenIntro`                             | Bool  | Mostrar `IntroView` solo la primera vez          |
+| `hasCompletedOnboarding`                   | Bool  | Mostrar `OnboardingCoordinator` solo si falta    |
+| `selectedTab`                              | Int   | Tab actual (compartido entre vistas)             |
+| `healthKitHasRequestedAuthorization`       | Bool  | Saber si ya pedimos auth de HealthKit            |
 
-### Availability
+#### Keychain
 
-`SystemLanguageModel.default.availability` se chequea siempre antes de llamar al modelo. Cuatro estados:
+| Clave                  | Contenido                |
+|------------------------|--------------------------|
+| `whoop_access_token`   | Bearer token de Whoop    |
+| `whoop_refresh_token`  | Refresh token de Whoop   |
 
-| Estado                                 | Descripción                                                       |
-|----------------------------------------|-------------------------------------------------------------------|
-| `.available`                           | Listo para usar.                                                  |
-| `.unavailable(.deviceNotEligible)`     | Hardware no soporta Apple Intelligence (pre-iPhone 15 Pro).      |
-| `.unavailable(.appleIntelligenceNotEnabled)` | Usuario no activó Apple Intelligence en Ajustes.            |
-| `.unavailable(.modelNotReady)`         | Modelo descargándose en background.                              |
+Implementación en `KeychainHelper` (`WhoopService.swift`) usando `kSecClassGenericPassword`.
 
-La UI presenta mensajes específicos para cada caso (ver `availabilityMessage` en ambos servicios).
+## Foundation Models (Apple Intelligence)
 
-### System instructions builder dinámico
+Toda la generación de contenido corre en `LanguageModelSession`:
 
-Tanto `NutritionAIService.buildInstructions(preferences:)` como `CoachChatService.buildInstructions(context:)` construyen el system prompt en runtime concatenando bloques opcionales según los datos disponibles. El Coach reconstruye la sesión cuando el prompt cambia (`lastInstructions != instructions`), garantizando que el modelo siempre tenga el contexto fresco sin perder la conversación entre turnos del mismo contexto.
+```swift
+let session = LanguageModelSession(instructions: systemPrompt)
+let response = try await session.respond(to: userPrompt, generating: PlanGenerado.self)
+// o para chat:
+for try await partial in session.streamResponse(to: userMessage) {
+    streamingText = partial.content
+}
+```
 
----
+Patrones clave:
+
+- **`@Generable` structs** garantizan estructura JSON-like (`PlanGenerado`, `ComidaGenerada`, `IngredienteGenerado`). Cada propiedad puede llevar un `@Guide(description: "...")` que el modelo respeta.
+- **System instructions construidas dinámicamente** (no hardcodeadas) — cada vez que cambian las preferencias o el contexto se rearman.
+- **Availability check antes de cada llamada** — `SystemLanguageModel.default.availability` puede cambiar (modelo descargándose).
+- **Streaming para chat** — la sesión expone `streamResponse(to:)` y publica `partial.content` (acumulado, no incremental).
+
+Ver [./INTEGRATIONS.md](./INTEGRATIONS.md) y [./COACH.md](./COACH.md) para más detalle.
 
 ## HealthKit
 
-Capability declarada en `DucodeApp/DucodeApp.entitlements`:
-
-```xml
-<key>com.apple.developer.healthkit</key><true/>
-<key>com.apple.developer.healthkit.access</key><array/>
-```
-
-Y los strings de uso en `Info.plist`: `NSHealthShareUsageDescription` y `NSHealthUpdateUsageDescription`.
-
-Flujo:
-
-1. Usuario pulsa "Conectar Apple Health" en el onboarding o en el banner del Dashboard.
-2. `requestAuthorization()` pide acceso de lectura sobre el set completo de tipos.
-3. `hasRequestedAuthorization` se vuelve `true` y queda persistido — la app no vuelve a mostrar la propuesta.
-4. `refreshAll()` corre en cold start y al volver del background; alimenta `HealthSummary`.
-5. `generatePromptContext()` produce el bloque de texto que se inyecta tanto al plan como al Coach.
-
-Lista completa de tipos leídos y tabla por categoría: ver [`./INTEGRATIONS.md`](./INTEGRATIONS.md#healthkit).
-
----
-
-## Persistencia profesional
-
-| Capa            | Almacén           | Qué guarda                                                          |
-|-----------------|-------------------|---------------------------------------------------------------------|
-| Datos de dominio| SwiftData         | Alimentos, Objetivo, registros diarios, snapshots Whoop, preferences, mensajes del Coach |
-| Histórico Whoop | `WhoopDailySnapshot` | 7 días de recovery/strain/sleep/workouts; el Dashboard hace fallback a este snapshot si la API live tarda en responder |
-| Tokens OAuth    | Keychain          | `whoop_access_token`, `whoop_refresh_token`                         |
-| Flags de UI     | UserDefaults      | `hasSeenIntro`, `hasCompletedOnboarding`, `selectedTab`, `healthKitHasRequestedAuthorization` |
-| Secrets         | xcconfig (build-time) | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` (gitignored)         |
-
----
+- Entitlement `com.apple.developer.healthkit` declarado en `DucodeApp/DucodeApp.entitlements`.
+- `Info.plist` incluye `NSHealthShareUsageDescription` y `NSHealthUpdateUsageDescription`.
+- La autorización se solicita una vez (banner en Dashboard u onboarding step) y se persiste el flag.
+- Si el usuario deniega permisos, las queries devuelven `nil` y `HealthSummary.hasAnyData == false`. El Dashboard oculta `Health360Card` y NutritionAI / Coach simplemente omiten el bloque de Health en sus prompts.
 
 ## Manejo de errores
 
-### Whoop
+| Servicio          | Estrategia                                                                              |
+|-------------------|-----------------------------------------------------------------------------------------|
+| WhoopService      | `WhoopError` enum (notAuthenticated / authenticationFailed / invalidResponse / apiError(statusCode)). Auto-refresh con un retry en 401. |
+| WhoopSyncService  | Captura errores en cada fetch y los logea sin bloquear los demás                        |
+| NutritionAIService | Si `availability != .available` muestra mensaje localizado y NO inicia sesión. Errores de generación se publican en `error: String?` y la UI los renderiza |
+| CoachChatService  | Si stream falla, hace fallback a `session.respond(to:)`. Si no está disponible, lanza `NSError` con mensaje localizado |
+| HealthKitService  | Cualquier error en la auth o queries se captura y `summary` queda con campos `nil`. La UI lo trata como "sin datos" |
 
-`WhoopError` enum con `notAuthenticated`, `authenticationFailed`, `invalidResponse`, `apiError(statusCode:)`. Los servicios publican `error: String?` que la UI puede mostrar. En 401, el cliente intenta `refreshAccessToken()` automáticamente antes de propagar el error.
+## Logging
 
-### Foundation Models
+Convención visual de prefijos (no hay framework formal, son `print(...)` directos):
 
-`SystemLanguageModel.Availability` se chequea antes de cada llamada. Si no está disponible, los servicios setean `error` con un mensaje localizado y devuelven temprano. La UI presenta:
-
-- `appleIntelligenceUnavailableCard` en el Dashboard.
-- `unavailableState` en el Coach con botón "Reintentar".
-- `aiUnavailable` en el `OnboardingGeneratingStep` con CTA "Continuar al inicio".
-
-### HealthKit
-
-Si el usuario deniega permisos, `HealthSummary.hasAnyData` queda `false` y las cards desaparecen sin error visible. El banner "Conectar Apple Health" reaparece solo si `!hasRequestedAuthorization`.
-
----
+| Emoji | Significado                                          |
+|-------|------------------------------------------------------|
+| 🔵    | Info / OAuth (paso por paso)                        |
+| 🟡    | En progreso / acción en curso                       |
+| 🟢    | Éxito                                                |
+| 🔴    | Error                                                |
+| 🔄    | Sincronización                                       |
+| 🤖    | Generación con Foundation Models                    |
+| 🚀    | App lifecycle                                        |
+| 📊    | Snapshot / dato calculado                           |
 
 ## Distribución
 
 ```
-Desarrollo local                     TestFlight (Internal Testing)
-─────────────────────              ────────────────────────────────
-xcodegen generate                    fastlane beta
-   │                                    │
-   ▼                                    ▼  (auto-bump build, archive,
-Xcode build/run         ────────►        gym, upload pilot)
-   │
-   ▼
-./scripts/archive.sh                 App Store Connect
-   │  (fallback CLI)                    │
-   ▼                                    ▼
-build_output/DucodeApp.ipa           Internal Testers (hasta 100,
-                                      sin Beta App Review)
+                       Cambios en código
+                              │
+                              ▼
+                    ┌─────────────────────┐
+                    │   xcodegen generate │  (auto en before_all)
+                    └──────────┬──────────┘
+                               │
+                               ▼
+                    ┌─────────────────────┐
+                    │  fastlane beta      │
+                    │  • bump build #     │
+                    │  • build_app (gym)  │
+                    │  • upload_to_TF     │
+                    └──────────┬──────────┘
+                               │
+                               ▼
+                    ┌─────────────────────┐
+                    │ App Store Connect   │
+                    │   (procesando)      │
+                    └──────────┬──────────┘
+                               │
+                               ▼
+                    ┌─────────────────────┐
+                    │ TestFlight Internal │
+                    │   (hasta 100 users) │
+                    └─────────────────────┘
 ```
 
-Stack: Fastlane + App Store Connect API key (`.p8`). Detalles, lanes y troubleshooting: ver [`./DISTRIBUTION.md`](./DISTRIBUTION.md).
+Ver [./DISTRIBUTION.md](./DISTRIBUTION.md) para el detalle completo.
+
+## Documentos relacionados
+
+- [DATA_MODELS.md](./DATA_MODELS.md) — todos los `@Model` y structs auxiliares
+- [INTEGRATIONS.md](./INTEGRATIONS.md) — Whoop, Foundation Models, HealthKit
+- [COACH.md](./COACH.md) — chat conversacional on-device
+- [USER_FLOWS.md](./USER_FLOWS.md) — onboarding, daily flow, estados de error
+- [SETUP.md](./SETUP.md) — pasos para correr el proyecto
+- [DISTRIBUTION.md](./DISTRIBUTION.md) — Fastlane y TestFlight
+- [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) — datos que se procesan y dónde

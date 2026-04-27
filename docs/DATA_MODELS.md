@@ -1,105 +1,121 @@
 # Modelos de Datos
 
-Este documento describe todos los `@Model` SwiftData, structs auxiliares y los tipos `@Generable` que el proyecto pasa a Foundation Models.
+Este documento describe todos los `@Model` persistidos con SwiftData, los structs auxiliares (`Codable`, `@Generable`) y las relaciones entre ellos. Todos los modelos viven en `DucodeApp/Models/` salvo `HealthSummary` y `CoachContext` que residen junto a sus servicios.
 
-Sumario:
+## Índice
 
-| Tipo            | Categoría                | Persistencia      |
-|-----------------|--------------------------|-------------------|
-| `Alimento`      | `@Model`                 | SwiftData         |
-| `Objetivo`      | `@Model`                 | SwiftData         |
-| `DiaRegistro`   | `@Model`                 | SwiftData         |
-| `WhoopDailySnapshot` | `@Model`            | SwiftData         |
-| `UserPreferences`    | `@Model`            | SwiftData         |
-| `ChatMessage`        | `@Model`            | SwiftData         |
-| `ComidaRegistro`     | `Codable struct`    | JSON dentro de `DiaRegistro` |
-| `WorkoutSummary`     | `Codable struct`    | JSON dentro de `WhoopDailySnapshot` |
-| `WhoopWeeklyAnalytics` | computed struct   | en memoria        |
-| `HealthSummary`      | struct               | en memoria        |
-| `CoachContext`       | struct               | en memoria        |
-| `PlanGenerado`, `ComidaGenerada`, `IngredienteGenerado` | `@Generable` | salida estructurada de Foundation Models |
-| `PlanDiario`, `RecomendacionComida`, `Ingrediente` | display struct | UI |
-
-`ModelContainer` se construye en `DucodeApp.init` con los seis `@Model`.
+- [Persistidos en SwiftData](#persistidos-en-swiftdata)
+  - [Alimento](#alimento)
+  - [Objetivo](#objetivo)
+  - [DiaRegistro + ComidaRegistro](#diaregistro--comidaregistro)
+  - [WhoopDailySnapshot](#whoopdailysnapshot)
+  - [UserPreferences](#userpreferences)
+  - [ChatMessage](#chatmessage)
+- [No persistidos (in-memory)](#no-persistidos-in-memory)
+  - [WhoopWeeklyAnalytics + WorkoutSummary](#whoopweeklyanalytics--workoutsummary)
+  - [HealthSummary](#healthsummary)
+  - [CoachContext](#coachcontext)
+- [@Generable (Foundation Models)](#generable-foundation-models)
+- [Modelos de display](#modelos-de-display)
 
 ---
 
-## `Alimento`
+## Persistidos en SwiftData
 
-Inventario de comida disponible para que el modelo priorice ingredientes reales del usuario.
+El `ModelContainer` se crea una sola vez en `DucodeApp.swift` con todos los modelos:
+
+```swift
+modelContainer = try ModelContainer(
+    for: Alimento.self,
+        Objetivo.self,
+        DiaRegistro.self,
+        WhoopDailySnapshot.self,
+        UserPreferences.self,
+        ChatMessage.self
+)
+```
+
+Resumen:
+
+| Modelo                | Función                                                   |
+|-----------------------|-----------------------------------------------------------|
+| `Alimento`            | Items del inventario con macros y flag activo/inactivo    |
+| `Objetivo`            | Meta del usuario + antropometría → TMB/TDEE               |
+| `DiaRegistro`         | Registro diario (Whoop snapshot + comidas + totales)      |
+| `WhoopDailySnapshot`  | Snapshot consolidado por día sincronizado desde Whoop     |
+| `UserPreferences`     | Cocinas, restricciones, alergias, dislikes, notas extra   |
+| `ChatMessage`         | Historial del chat con el Coach (rol + contenido + fecha) |
+
+### Alimento
 
 ```swift
 @Model
 final class Alimento {
     var id: UUID
     var nombre: String
-    var proteina: Double           // gramos
-    var carbohidratos: Double      // gramos
-    var grasa: Double              // gramos
-    var calorias: Double           // kcal
+    var proteina: Double          // gramos
+    var carbohidratos: Double     // gramos
+    var grasa: Double             // gramos
+    var calorias: Double
     var cantidadDisponible: Double
-    var unidad: String             // "g", "ml", "unidad", "porción"
+    var unidad: String            // "g", "ml", "unidad", "porción"
     var fechaAgregado: Date
-    var activo: Bool
+    var activo: Bool              // visible en sugerencias / planes
 }
 ```
 
-`Alimento.ejemplos` expone una tabla estática de alimentos comunes (pollo, arroz, huevo, avena, etc.) con macros por 100 g, usada como sugerencias rápidas en el onboarding y en `PreferenciasComidaView`.
+Convención: macros expresadas por 100g/100ml/unidad. El AI prioriza ingredientes activos al generar planes.
 
----
+`Alimento.ejemplos` contiene una lista predefinida `(nombre, proteina, carbos, grasa, kcal)` usada en el onboarding y en "Sugerencias rápidas" de la pestaña Comidas.
 
-## `Objetivo`
+### Objetivo
 
-Define el target calórico y proteico del usuario. Calcula TMB con la fórmula de Mifflin-St Jeor.
+Meta del usuario y antropometría. El TDEE se calcula con la fórmula de Mifflin-St Jeor (variante para hombres).
 
 ```swift
 @Model
 final class Objetivo {
     var id: UUID
-    var tipo: TipoObjetivo
-    var pesoActual: Double         // kg
-    var pesoMeta: Double           // kg
-    var altura: Double             // cm
+    var tipo: TipoObjetivo        // .perdida / .mantenimiento / .ganancia
+    var pesoActual: Double        // kg
+    var pesoMeta: Double          // kg
+    var altura: Double            // cm
     var edad: Int
-    var nivelActividad: Double     // 1.2 sedentario … 1.9 muy activo
-    var proteinaPorKg: Double      // g/kg
+    var nivelActividad: Double    // 1.2 (sedentario) ... 1.9 (atleta)
+    var proteinaPorKg: Double     // por defecto 2.0
     var fechaCreacion: Date
     var activo: Bool
+
+    var tmb: Double {             // Mifflin-St Jeor (hombres)
+        (10 * pesoActual) + (6.25 * altura) - (5 * Double(edad)) + 5
+    }
+    var tdee: Double { tmb * nivelActividad }
+    var caloriasObjetivo: Double { tdee + tipo.ajusteCaloricoBase }
+    var proteinaObjetivo: Double { pesoActual * proteinaPorKg }
 }
 ```
 
-Computed:
-
-| Propiedad           | Fórmula                                                             |
-|---------------------|---------------------------------------------------------------------|
-| `tmb`               | `(10 × pesoActual) + (6.25 × altura) − (5 × edad) + 5`             |
-| `tdee`              | `tmb × nivelActividad`                                              |
-| `caloriasObjetivo`  | `tdee + tipo.ajusteCaloricoBase`                                    |
-| `proteinaObjetivo`  | `pesoActual × proteinaPorKg`                                        |
-
 `TipoObjetivo`:
 
-| Caso              | Ajuste calórico | Descripción                         |
-|-------------------|-----------------|-------------------------------------|
-| `.perdida`        | -500 kcal       | Déficit moderado                    |
-| `.mantenimiento`  | 0               | Mantener composición                |
-| `.ganancia`       | +300 kcal       | Superávit para hipertrofia          |
+| Caso             | Ajuste calórico base | Descripción                              |
+|------------------|----------------------|------------------------------------------|
+| `.perdida`       | -500 kcal            | Déficit calórico para perder grasa       |
+| `.mantenimiento` | 0 kcal               | Mantener peso y composición actual       |
+| `.ganancia`      | +300 kcal            | Superávit calórico para ganar músculo    |
 
-Solo un `Objetivo.activo == true` debe existir a la vez. Cuando el onboarding crea uno nuevo, desactiva los anteriores.
+Solo un objetivo está `activo` a la vez. El onboarding y las pantallas de edición desactivan los anteriores antes de insertar el nuevo.
 
----
+### DiaRegistro + ComidaRegistro
 
-## `DiaRegistro` y `ComidaRegistro`
-
-Registro diario combinando los datos contextuales de Whoop con las comidas planificadas y consumidas.
+Registro nutricional de un día. Las comidas planificadas y reales se serializan a JSON dentro de strings para simplificar la persistencia.
 
 ```swift
 @Model
 final class DiaRegistro {
     var id: UUID
-    var fecha: Date
+    var fecha: Date  // siempre startOfDay
 
-    // Datos de Whoop del día
+    // Datos snapshot de Whoop
     var recoveryScore: Double?
     var strainScore: Double?
     var hrv: Double?
@@ -109,9 +125,9 @@ final class DiaRegistro {
     var kilojoules: Double?
     var workoutType: String?
 
-    // Comidas serializadas a JSON (string)
-    var comidasPlanificadas: String?
-    var comidasReales: String?
+    // JSON-encoded
+    var comidasPlanificadas: String?  // [ComidaRegistro]
+    var comidasReales: String?        // [ComidaRegistro]
 
     // Totales del día
     var caloriasConsumidas: Double
@@ -119,20 +135,27 @@ final class DiaRegistro {
     var carbohidratosConsumidos: Double
     var grasaConsumida: Double
 
-    // Meta ajustada por Whoop
+    // Meta del día (ajustada por Whoop)
     var caloriasMeta: Double
     var proteinaMeta: Double
+
+    var cumplimientoCalorias: Double { ... }    // % vs meta, capado a 150
+    var cumplimientoProteina: Double { ... }
 }
 ```
 
-`ajustarMetasConWhoop(objetivoBase:)` recalcula `caloriasMeta` aplicando ±30 kcal por punto de strain sobre/bajo 10, reduce 5 % si recovery < 50 % y suma 50 % de los kilojoules quemados.
+`ajustarMetasConWhoop(objetivoBase:)` modifica las metas del día:
 
-`ComidaRegistro` es `Codable` y se persiste como JSON dentro de `comidasPlanificadas` / `comidasReales`:
+- Si hay `strain`, suma/resta `(strain - 10) * 30` kcal.
+- Si `recovery < 50`, multiplica calorías por 0.95.
+- Si hay `kilojoules`, agrega `kj/4.184 * 0.5` kcal (50% del gasto medido).
+
+`ComidaRegistro` es un `Codable struct` (no `@Model`):
 
 ```swift
 struct ComidaRegistro: Codable, Identifiable {
     var id: UUID
-    var tipo: TipoComida
+    var tipo: TipoComida          // Desayuno, Almuerzo, Cena, Snack, PreEntreno, PostEntreno
     var alimentoNombre: String
     var cantidad: Double
     var unidad: String
@@ -141,28 +164,18 @@ struct ComidaRegistro: Codable, Identifiable {
     var carbohidratos: Double
     var grasa: Double
     var hora: Date
-
-    enum TipoComida: String, Codable, CaseIterable {
-        case desayuno, almuerzo, cena, snack, preEntreno, postEntreno
-    }
 }
 ```
 
----
+### WhoopDailySnapshot
 
-## `WhoopDailySnapshot`, `WorkoutSummary`, `WhoopWeeklyAnalytics`
-
-Definidos en `WhoopHistory.swift`.
-
-### `WhoopDailySnapshot`
-
-Snapshot diario persistido por `WhoopSyncService` para soportar la pestaña Historial y dar fallback al Dashboard cuando los endpoints "live" tardan en responder.
+Snapshot diario consolidado de los datos de Whoop. Cabe todo en un único registro por día para facilitar queries y agregaciones semanales.
 
 ```swift
 @Model
 final class WhoopDailySnapshot {
     var id: UUID
-    var date: Date              // 00:00 UTC del día
+    var date: Date            // startOfDay
     var syncedAt: Date
 
     // Recovery
@@ -187,20 +200,126 @@ final class WhoopDailySnapshot {
     var deepSleepMs: Int?
     var lightSleepMs: Int?
     var awakeMs: Int?
-    var sleepDebtMilli: Int?    // need_from_sleep_debt_milli desde Whoop
+    var sleepDebtMilli: Int?  // need_from_sleep_debt_milli
 
-    // Workouts del día — JSON-encoded array
+    // Workouts del día
     var workoutsJson: String?
+
+    var caloriesBurned: Double { (kilojoules ?? 0) / 4.184 }
+    var sleepHours: Double { Double(sleepDurationMs ?? 0) / 3_600_000 }
+    var workouts: [WorkoutSummary] { /* decodifica workoutsJson */ }
 }
 ```
 
-Propiedades computadas:
+El sync compara fechas con calendario UTC (Whoop sirve en UTC) para evitar duplicados causados por timezones locales.
 
-- `caloriesBurned`: `(kilojoules ?? 0) / 4.184`.
-- `sleepHours`: `sleepDurationMs / 1000 / 3600`.
-- `workouts`: decodificación JSON a `[WorkoutSummary]`.
+### UserPreferences
 
-### `WorkoutSummary`
+Preferencias alimenticias. Se mantiene un único registro: el código siempre hace `preferences.first` y, si no existe, inserta uno nuevo.
+
+```swift
+@Model
+final class UserPreferences {
+    var id: UUID
+    var cuisinesRaw: [String]            // ["Colombiana", "Mediterránea"]
+    var dietaryRaw: [String]             // ["Vegetariano", "Sin gluten"]
+    var allergies: String                // "maní, mariscos"
+    var dislikes: String                 // "cilantro, brócoli"
+    var extraNotes: String?              // opcional → migración lightweight
+    var fechaCreacion: Date
+
+    var cuisines: [Cuisine]              // computed (compactMap raw)
+    var dietary: [DietaryRestriction]    // computed
+    var extraNotesText: String           // get/set seguro
+}
+```
+
+`extraNotes` es opcional para soportar migración lightweight de SwiftData en filas existentes cuando se agregó el campo.
+
+#### enum Cuisine
+
+| Caso             | Emoji | promptHint (extracto)                                                  |
+|------------------|-------|------------------------------------------------------------------------|
+| `colombiana`     | 🇨🇴   | Bandeja Paisa, Sancocho, Ajiaco, Arepa con Huevo, Patacones            |
+| `mexicana`       | 🌮    | tacos, burritos, pozole, chilaquiles, enchiladas                       |
+| `mediterranea`   | 🫒    | ensaladas griegas, pescados, hummus, falafel, tabule, paella           |
+| `asiatica`       | 🥢    | arroz frito, stir-fry, ramen, sushi bowls, pho, curry                  |
+| `italiana`       | 🍝    | pastas, risotto, minestrone, parmigiana, caprese                       |
+| `americana`      | 🍔    | bowls, hamburguesas magras, ensaladas, BBQ chicken                     |
+| `peruana`        | 🇵🇪   | ceviche, lomo saltado, ají de gallina, causa, chaufa                   |
+| `sinPreferencia` | ✨    | comida casera saludable internacional, variada                         |
+
+`promptHint` se inyecta literalmente al system prompt del nutricionista AI.
+
+#### enum DietaryRestriction
+
+| Caso             | Icon                          | promptRule                                                  |
+|------------------|-------------------------------|-------------------------------------------------------------|
+| `vegetariano`    | leaf.fill                     | sin carne ni pescado (puede incluir huevos y lácteos)       |
+| `vegano`         | carrot.fill                   | 100% basado en plantas, sin productos animales              |
+| `pescetariano`   | fish.fill                     | sin carnes rojas ni de ave (sí pescado y mariscos)          |
+| `sinGluten`      | circle.slash                  | sin trigo, cebada, centeno (sin pan, pasta común, etc.)     |
+| `sinLacteos`     | drop.fill                     | sin leche, queso, yogurt ni derivados                       |
+| `bajoCarbo`      | chart.line.downtrend.xyaxis   | máximo 100g de carbohidratos al día                         |
+
+### ChatMessage
+
+Persistencia del chat con el Coach. Mensajes en orden cronológico; se borran todos al hacer "Resetear conversación".
+
+```swift
+enum ChatRole: String, Codable {
+    case user
+    case assistant
+    case system
+}
+
+@Model
+final class ChatMessage {
+    var id: UUID
+    var roleRaw: String
+    var content: String
+    var timestamp: Date
+
+    var role: ChatRole {
+        ChatRole(rawValue: roleRaw) ?? .user
+    }
+}
+```
+
+`roleRaw` se persiste como `String` por compatibilidad con SwiftData; el getter `role` devuelve el enum.
+
+---
+
+## No persistidos (in-memory)
+
+### WhoopWeeklyAnalytics + WorkoutSummary
+
+Calculados a partir de los snapshots de la última semana. Se construyen en `WhoopSyncService.loadCachedAnalytics()` y se publican como `weeklyAnalytics: WhoopWeeklyAnalytics?`.
+
+```swift
+struct WhoopWeeklyAnalytics {
+    let snapshots: [WhoopDailySnapshot]
+
+    var daysWithData: Int
+    var avgRecovery: Double?
+    var avgStrain: Double?
+    var avgSleepHours: Double?
+    var avgHRV: Double?
+    var avgCaloriesBurned: Double?
+    var totalCaloriesBurned: Double
+    var totalWorkouts: Int
+    var workoutDays: Int
+    var recoveryTrend: Trend       // .up / .down / .stable
+    var strainTrend: Trend
+    var sleepTrend: Trend
+    var sleepDebtHours: Double     // desde need_from_sleep_debt_milli, fallback al cálculo manual
+    var workoutsByType: [String: Int]
+
+    func generatePromptContext() -> String  // bloque de texto para el LLM
+}
+```
+
+`Trend.calculateTrend(_:)` divide los valores en dos mitades y compara promedios con threshold del 10%.
 
 ```swift
 struct WorkoutSummary: Codable, Identifiable {
@@ -216,120 +335,108 @@ struct WorkoutSummary: Codable, Identifiable {
     var distanceMeters: Double?
 
     var durationMinutes: Double { end.timeIntervalSince(start) / 60 }
-    var caloriesBurned:  Double { (kilojoules ?? 0) / 4.184 }
+    var caloriesBurned: Double { (kilojoules ?? 0) / 4.184 }
 }
 ```
 
-### `WhoopWeeklyAnalytics`
+### HealthSummary
 
-Estructura **no persistida** — se recalcula a partir de los snapshots cada vez que el sync corre o que la pestaña Historial aparece.
+Vive en `Services/HealthKitService.swift`. Es el resultado consolidado de las queries a HealthKit.
 
 ```swift
-struct WhoopWeeklyAnalytics {
-    let snapshots: [WhoopDailySnapshot]
-    var avgRecovery: Double?
-    var avgStrain: Double?
-    var avgSleepHours: Double?
-    var avgHRV: Double?
-    var avgCaloriesBurned: Double?
+struct HealthSummary {
+    // Body composition
+    var weightKg: Double?
+    var heightCm: Double?
+    var bodyFatPercent: Double?
+    var leanMassKg: Double?
+    var bmi: Double?
 
-    var totalCaloriesBurned: Double
-    var totalWorkouts: Int
-    var workoutDays: Int
+    // Today's activity
+    var stepsToday: Int?
+    var activeKcalToday: Double?
+    var basalKcalToday: Double?
+    var distanceKmToday: Double?
+    var exerciseMinutesToday: Int?
+    var standHoursToday: Int?
+    var flightsClimbedToday: Int?
 
-    var recoveryTrend: Trend     // .up / .down / .stable
-    var strainTrend: Trend
-    var sleepTrend: Trend
+    // Vitals (latest)
+    var restingHeartRate: Double?
+    var hrvMs: Double?
+    var spo2Percent: Double?
+    var respiratoryRate: Double?
+    var vo2Max: Double?
 
-    var sleepDebtHours: Double   // desde la API si está, fallback computado
-    var workoutsByType: [String: Int]
+    // Sleep last night
+    var sleepHoursLastNight: Double?
+    var sleepEfficiency: Double?
+
+    // Nutrition logged elsewhere today
+    var loggedKcalToday: Double?
+    var loggedProteinToday: Double?
+    var loggedCarbsToday: Double?
+    var loggedFatToday: Double?
+    var waterMlToday: Double?
+
+    // Recent workouts (last 7 days)
+    var workoutsLast7DaysCount: Int = 0
+    var workoutsLast7DaysKcal: Double = 0
+    var topWorkoutTypes: [String] = []
+
+    // Mindfulness
+    var mindfulMinutesToday: Int?
+
+    var hasAnyData: Bool { ... }
+    func generatePromptContext() -> String
 }
 ```
 
-`generatePromptContext()` produce el bloque "HISTÓRICO ÚLTIMOS N DÍAS" que se inyecta tanto al prompt del plan diario como al system prompt del Coach.
+`generatePromptContext()` produce un bloque tipo:
+
+```
+DATOS DE APPLE HEALTH:
+- Peso actual: 76.4kg, grasa 18.2%, masa magra 62.5kg
+- Hoy: 8421 pasos, 412 kcal activas, 6.1km, 32 min ejercicio
+- Vitales: RHR 54bpm, HRV 68ms, VO2max 48.1
+- Sueño anoche: 7.4h (88% eficiencia)
+- Workouts 7 días: 5 sesiones, 2840 kcal (Strength, Running, Cycling)
+- Ya consumido hoy: 1240 kcal, P92g, C140g, G34g
+- Agua hoy: 1800ml
+```
+
+Si `hasAnyData == false`, los servicios omiten este bloque del prompt.
+
+### CoachContext
+
+Bundle de datos que `CoachChatService` recibe en cada `send(_:context:)` y `ensureSession(context:)`. Vive en `Services/CoachChatService.swift`.
+
+```swift
+struct CoachContext {
+    var userName: String?
+    var objetivo: Objetivo?
+    var preferences: UserPreferences?
+    var recoveryScore: Double?
+    var strainScore: Double?
+    var sleepHours: Double?
+    var hrv: Double?
+    var weeklyAnalytics: WhoopWeeklyAnalytics?
+    var healthSummary: HealthSummary?
+    var currentPlan: PlanDiario?
+    var totalAlimentos: Int = 0
+    var ultimasComidas: [String] = []
+}
+```
+
+El servicio compara el resultado de `buildInstructions(context:)` con el último system prompt usado. Si cambia, recrea la `LanguageModelSession`. Esto permite refrescar el contexto sin perder el chat cuando los datos no cambian, y resetearlo cuando sí.
 
 ---
 
-## `UserPreferences`
+## @Generable (Foundation Models)
 
-Preferencias alimentarias del usuario. Singleton lógico (`PreferenciasComidaView` siempre opera sobre el primero del query).
+`@Generable` es un macro de Foundation Models que garantiza que el modelo devuelva una instancia válida de la struct. `@Guide` adjunta una descripción que el modelo respeta.
 
-```swift
-@Model
-final class UserPreferences {
-    var id: UUID
-    var cuisinesRaw: [String]    // raw values de Cuisine
-    var dietaryRaw: [String]     // raw values de DietaryRestriction
-    var allergies: String        // free-form
-    var dislikes: String         // free-form
-    var extraNotes: String?      // opcional: notas adicionales que van al prompt
-    var fechaCreacion: Date
-
-    var cuisines: [Cuisine]              { ... }
-    var dietary:  [DietaryRestriction]   { ... }
-    var extraNotesText: String           { get/set }
-}
-```
-
-`extraNotes` es opcional para permitir migración lightweight de SwiftData con filas existentes.
-
-### `Cuisine`
-
-| Caso             | Emoji | Hint que va al prompt                                                              |
-|------------------|-------|------------------------------------------------------------------------------------|
-| `.colombiana`    | 🇨🇴   | "platos colombianos tradicionales (Bandeja Paisa, Sancocho, Ajiaco, Arepa con Huevo, Arroz con Pollo, Patacones)" |
-| `.mexicana`      | 🌮    | "tacos, burritos, pozole, chilaquiles, enchiladas, tinga"                          |
-| `.mediterranea`  | 🫒    | "ensaladas griegas, pescados, hummus, falafel, tabule, paella"                     |
-| `.asiatica`      | 🥢    | "arroz frito, stir-fry, ramen, sushi bowls, pho, curry"                            |
-| `.italiana`      | 🍝    | "pastas, risotto, minestrone, pollo a la parmigiana, ensaladas caprese"            |
-| `.americana`     | 🍔    | "bowls, hamburguesas magras, ensaladas, BBQ chicken"                               |
-| `.peruana`       | 🇵🇪   | "ceviche, lomo saltado, ají de gallina, causa, arroz chaufa"                       |
-| `.sinPreferencia`| ✨     | "comida casera saludable internacional, variada"                                   |
-
-### `DietaryRestriction`
-
-| Caso            | Icono SF              | Regla que va al prompt                                  |
-|-----------------|-----------------------|---------------------------------------------------------|
-| `.vegetariano`  | `leaf.fill`           | sin carne ni pescado (puede incluir huevos y lácteos)   |
-| `.vegano`       | `carrot.fill`         | 100 % basado en plantas, sin productos animales         |
-| `.pescetariano` | `fish.fill`           | sin carnes rojas ni de ave (sí pescado y mariscos)      |
-| `.sinGluten`    | `circle.slash`        | sin trigo, cebada, centeno                              |
-| `.sinLacteos`   | `drop.fill`           | sin leche, queso, yogurt ni derivados                   |
-| `.bajoCarbo`    | `chart.line.downtrend.xyaxis` | máximo 100 g de carbohidratos al día           |
-
-`Cuisine.promptHint` y `DietaryRestriction.promptRule` se concatenan en el system prompt de `NutritionAIService.buildInstructions()`.
-
----
-
-## `ChatMessage`
-
-Persistencia del chat del Coach.
-
-```swift
-enum ChatRole: String, Codable {
-    case user, assistant, system
-}
-
-@Model
-final class ChatMessage {
-    var id: UUID
-    var roleRaw: String
-    var content: String
-    var timestamp: Date
-
-    var role: ChatRole { ChatRole(rawValue: roleRaw) ?? .user }
-
-    init(role: ChatRole, content: String, timestamp: Date = Date())
-}
-```
-
-`CoachView` consume los mensajes ordenados ascendentemente por timestamp con `@Query(sort: \ChatMessage.timestamp, order: .forward)`. El botón de reset borra todos los `ChatMessage` y reinstancia la sesión del modelo.
-
----
-
-## Modelos `@Generable` (Foundation Models)
-
-Definidos como `private struct` dentro de `NutritionAIService.swift` — los consume el modelo cuando se llama `session.respond(to:generating:)`.
+Definidas como `private` en `NutritionAIService.swift` (no se exponen al resto del código; se mapean a structs de display).
 
 ```swift
 @Generable
@@ -354,35 +461,71 @@ private struct PlanGenerado {
 private struct ComidaGenerada {
     @Guide(description: "Tipo de comida, uno de: Desayuno, Almuerzo, Snack, Cena")
     let tipo: String
-    @Guide(description: "Nombre del plato según el estilo de cocina del usuario")
+
+    @Guide(description: "Nombre del plato según el estilo de cocina del usuario indicado en las instrucciones")
     let nombrePlato: String
+
     @Guide(description: "Descripción breve del plato en 1 frase")
     let descripcion: String
+
     @Guide(description: "Ingredientes con cantidades concretas")
     let ingredientes: [IngredienteGenerado]
+
+    @Guide(description: "Calorías totales de la comida")
     let calorias: Int
+
+    @Guide(description: "Proteína de la comida en gramos")
     let proteina: Int
+
+    @Guide(description: "Carbohidratos de la comida en gramos")
     let carbohidratos: Int
+
+    @Guide(description: "Grasa de la comida en gramos")
     let grasa: Int
 }
 
 @Generable
 private struct IngredienteGenerado {
     let nombre: String
+
     @Guide(description: "Cantidad con unidad concreta: '100g', '2 unidades', '1 taza', '50ml'")
     let cantidad: String
+
     @Guide(description: "Calorías aproximadas del ingrediente")
     let calorias: Int
 }
 ```
 
-`@Guide` no cambia el JSON Schema final, pero el modelo lo usa para entender mejor la intención de cada campo.
+`generarPlanDiario(...)` invoca `session.respond(to: prompt, generating: PlanGenerado.self)`. `regenerarComida(at:)` invoca `session.respond(to: prompt, generating: ComidaGenerada.self)` para reemplazar una sola entrada del array.
 
-### Display models
+---
 
-Una vez que el modelo responde, `mapToDisplay(_:fecha:)` convierte el output a structs públicos consumidos por la UI:
+## Modelos de display
+
+Estructuras públicas consumidas por las views. Son lo que `currentPlan: PlanDiario?` expone desde `NutritionAIService`.
 
 ```swift
+struct Ingrediente: Identifiable {
+    let id = UUID()
+    let nombre: String
+    let cantidad: String
+    let calorias: Int
+}
+
+struct RecomendacionComida: Identifiable {
+    let id = UUID()
+    let tipo: String              // "Desayuno" / "Almuerzo" / "Snack" / "Cena"
+    let nombrePlato: String
+    let descripcion: String
+    let ingredientes: [Ingrediente]
+    let calorias: Int
+    let proteina: Int
+    let carbohidratos: Int
+    let grasa: Int
+
+    var alimentos: [String] { ... }
+}
+
 struct PlanDiario {
     let fecha: Date
     let resumenEstado: String
@@ -391,84 +534,14 @@ struct PlanDiario {
     let comidas: [RecomendacionComida]
     let consejos: [String]
 }
-
-struct RecomendacionComida: Identifiable {
-    let id: UUID
-    let tipo: String
-    let nombrePlato: String
-    let descripcion: String
-    let ingredientes: [Ingrediente]
-    let calorias, proteina, carbohidratos, grasa: Int
-}
-
-struct Ingrediente: Identifiable {
-    let id: UUID
-    let nombre: String
-    let cantidad: String
-    let calorias: Int
-}
 ```
 
-Esto desacopla la representación interna del LLM del modelo de UI: `regenerarComida(at:)` reemplaza una sola entrada de `comidas` y recalcula los totales.
+El `id = UUID()` en `Ingrediente` y `RecomendacionComida` permite que SwiftUI siga el ciclo de vida correctamente cuando se regenera una sola comida (`replaceMeal(at:with:)` reconstruye el array completo).
 
 ---
 
-## `HealthSummary`
+## Documentos relacionados
 
-Definido en `HealthKitService.swift`. Snapshot empaquetado de Apple Health para inyectar a la UI y al LLM.
-
-```swift
-struct HealthSummary {
-    // Body composition
-    var weightKg, heightCm, bodyFatPercent, leanMassKg, bmi: Double?
-
-    // Activity hoy
-    var stepsToday: Int?
-    var activeKcalToday, basalKcalToday, distanceKmToday: Double?
-    var exerciseMinutesToday, standHoursToday, flightsClimbedToday: Int?
-
-    // Vitales (último valor disponible)
-    var restingHeartRate, hrvMs, spo2Percent, respiratoryRate, vo2Max: Double?
-
-    // Sueño anoche
-    var sleepHoursLastNight, sleepEfficiency: Double?
-
-    // Nutrición ya consumida (cross-check)
-    var loggedKcalToday, loggedProteinToday, loggedCarbsToday, loggedFatToday, waterMlToday: Double?
-
-    // Workouts últimos 7 días
-    var workoutsLast7DaysCount: Int = 0
-    var workoutsLast7DaysKcal: Double = 0
-    var topWorkoutTypes: [String] = []
-
-    // Mindfulness
-    var mindfulMinutesToday: Int?
-
-    var hasAnyData: Bool { ... }
-    func generatePromptContext() -> String
-}
-```
-
-`generatePromptContext()` produce el bloque "DATOS DE APPLE HEALTH:" que se concatena al prompt del plan diario y al system prompt del Coach.
-
----
-
-## `CoachContext`
-
-Definido en `CoachChatService.swift`. Bundle de todo lo que el Coach necesita saber del usuario:
-
-```swift
-struct CoachContext {
-    var userName: String?
-    var objetivo: Objetivo?
-    var preferences: UserPreferences?
-    var recoveryScore, strainScore, sleepHours, hrv: Double?
-    var weeklyAnalytics: WhoopWeeklyAnalytics?
-    var healthSummary: HealthSummary?
-    var currentPlan: PlanDiario?
-    var totalAlimentos: Int = 0
-    var ultimasComidas: [String] = []
-}
-```
-
-`CoachView.buildContext()` construye este struct combinando Whoop live + último snapshot + preferences + analytics + HealthKit + plan + últimas comidas extraídas de los `DiaRegistro`. `CoachChatService.buildInstructions(context:)` lo serializa en bloques y lo pasa como instructions del `LanguageModelSession`.
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — capas y servicios
+- [INTEGRATIONS.md](./INTEGRATIONS.md) — Whoop, Foundation Models, HealthKit
+- [COACH.md](./COACH.md) — chat conversacional
